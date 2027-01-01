@@ -70,7 +70,7 @@ memory is allocated.
 | 22 | `par`                | `par { ... } with { ... }`                                               | Atmos and Céu                            | decided     |
 | 23 | Temporary records    | on the stack, copied, with no allocation and no reference counting       | Céu (`data` is copied)                   | goal        |
 | 24 | Memory of a `spawn`  | reserved in the block of the `spawn`, with a size known at compile time  | Céu                                      | decided     |
-| 25 | `spawn` in a `loop`  | requires a pool: with a limit, fixed memory; with no limit, the heap     | Céu (`pool[10]`, `pool[]`)               | decided     |
+| 25 | Dynamic number of tasks | requires a pool: with a limit, fixed memory; with no limit, the heap (restated in example 2, see 32) | Céu (`pool[10]`, `pool[]`) | decided |
 | 26 | Constant `&[...]`    | a static region: one `static const` object in the generated C, with no runtime flag; its fields are compile-time constants; immutability is part of the type (a read-only parameter); it may go anywhere, with no escape check | Atmos (notation), new (static) | decided |
 | 27 | Return type of a task | always written: `-> :int`, `-> :nil`, or `-> :never`                    | Céu (`-> int`, `-> none`, `-> NEVER`)    | decided     |
 | 28 | `:never`             | the type with no values, one tag for both uses: a task that never terminates (`-> :never`) and an await that never awakes (`await :never`, which has type `:never`) | Céu (`NEVER`, `FOREVER`), new (one tag; as `never` in TypeScript, `!` in Rust) | decided |
@@ -78,7 +78,38 @@ memory is allocated.
 | 30 | Size of `int`, `float` | the default of the build: 64 bits, which a build may set to 32        | Atmos (`atm=[integer=32, float=32]`)     | decided     |
 | 31 | `float * int`        | implicit promotion from `int` to `float`, never the opposite; a literal adapts to the expected type | Atmos and Céu (as C) | decided |
 
-## Open
+# Example 2: birds 02
+
+[`exs/birds/birds-02.ceu`][birds-02], which differs from birds 01 in its end:
+
+```
+loop {
+    spawn Bird(0.33, 0.15)
+    spawn Bird(0.66, 0.30)
+    await :mouse.button.dn
+}
+```
+
+This fragment reads the same as in Atmos.
+At each click, the body of the loop terminates, its two tasks are aborted,
+and two new ones take the same memory.
+The event value is discarded, and a `loop` with no `break` has type `:never`.
+
+[birds-02]: https://github.com/ai-ceu/env-pico/blob/main/exs/birds/birds-02.ceu
+
+## Decisions
+
+| #  | Subject              | Decision                                                                 | Source                                   | Status      |
+|----|----------------------|--------------------------------------------------------------------------|------------------------------------------|-------------|
+| 32 | `spawn` in the body of a `loop` | allowed with no pool: the body is a block that terminates at each iteration and aborts its tasks, so the memory is fixed; a pool is required only for a task that outlives the iteration (corrects the first wording of 25) | Atmos (scope), Céu (static memory) | decided |
+| 33 | Hierarchical tags    | a tag with dots is a subtype: `await :mouse` also awakes with `:mouse.button.dn`, and fields are inherited | Atmos (tags), dceu (nested `data`), Céu (`data A.B`) | decided |
+| 34 | `data`               | as in dceu, with a type in each field: `data :Event = [ts :int] { :Key = [key :int] ... }`; in C, a struct that starts with the fields of its parent, plus an integer tag; tags are numbered depth-first, so a subtype test is an interval test | dceu (notation), new (types, layout) | decided |
+| 35 | Size of a supertype  | a variable of a supertype has the size of its largest subtype; the hierarchy is closed, since the compiler sees the whole program; it is extended in any file with `data :Event.Mine = [...]` | new (as a Rust `enum`, a C `union`), Céu (`data A.B`) | decided |
+| 36 | Root of events       | none required: a value of any `data` type may be emitted and awaited; `:never` has no values and no number; `:clock` is declared by the language (timers) | new (follows 20) | decided |
+| 37 | Tags as integers     | the internal tag is global and never exposed; the external value of an enumeration is declared, `data :Dir.Right as 1`, and is the result of a conversion to `int` | Céu (`as`) | decided |
+| 38 | Case of tags         | free; by convention only, records with fields are capitalized (`:Pos`), and events and primitives are not (`:mouse.button.dn`, `:int`) | Atmos | decided |
+
+# Open
 
 1. **Optional arguments** (`pico.open &[title=..., dim=...]`, where fields may
    be omitted). The record may be nominal, not necessarily structural.
