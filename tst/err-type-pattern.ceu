@@ -1,0 +1,2 @@
+;;! line 2 : expected type :bool : have :int
+await :key &[v=1]

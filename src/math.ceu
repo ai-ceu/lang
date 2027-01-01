@@ -1,0 +1,8 @@
+;; import math
+
+`:prelude #include <math.h>`
+
+val math.pi = `:float M_PI`
+
+func math.sin (x :float) -> :float { `sin($x)` }
+func math.cos (x :float) -> :float { `cos($x)` }

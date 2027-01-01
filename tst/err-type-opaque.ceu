@@ -1,0 +1,2 @@
+;;! line 2 : expected type :File : have :int
+tst.put(1, "x")

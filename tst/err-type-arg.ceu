@@ -1,0 +1,2 @@
+;;! line 2 : expected type :int : have :bytes
+tst.int("abc")

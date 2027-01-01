@@ -1,5 +1,5 @@
 // Ceu: compiler to C, in one pass.
-//  ceu [--no-line] file.ceu > file.c
+//  ceu [--no-line] env.ceu file.ceu > file.c
 
 #include <ctype.h>
 #include <stdarg.h>
@@ -7,6 +7,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#ifndef CEU_DIR
+#define CEU_DIR "src"           // where `import` finds its files
+#endif
 
 static const char* FILE_;
 static bool LINE = true;        // generates `#line`
@@ -49,7 +53,7 @@ static char* cat (const char* a, const char* b) {
 // LEXER
 ///////////////////////////////////////////////////////////////////////////////
 
-typedef enum { T_EOF, T_ID, T_TAG, T_INT, T_FLOAT, T_CLOCK, T_STR, T_CHR, T_SYM } TK;
+typedef enum { T_EOF, T_ID, T_TAG, T_INT, T_FLOAT, T_CLOCK, T_STR, T_CHR, T_NAT, T_SYM } TK;
 
 typedef struct {
     TK    tk;
@@ -71,7 +75,7 @@ static char* slice (char* a, char* b) {
 
 static void next (void) {
     static const char* SYMS[] = {       // the longest first
-        "<--", "<-", "=>", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=",
+        "<--", "<-", "->", "=>", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=",
         "*=", "/=", "{", "}", "(", ")", "[", "]", ",", ".", "=", "+", "-",
         "*", "/", "%", "<", ">", "!", "&", NULL
     };
@@ -138,6 +142,22 @@ static void next (void) {
         if (tk==T_CHR && P-a!=3) {
             error(LIN, "expected a single character : %s", slice(a,P));
         }
+    } else if (*P == '`') {                     // `...`  ```...```
+        int n = 0;
+        while (*P == '`') { P++; n++; }
+        char* q = slice(a, P);
+        char* e = strstr(P, q);
+        if (e == NULL) {
+            error(LIN, "unterminated native");
+        }
+        while (isspace((unsigned char)*P)) { LIN += (*P == '\n'); P++; }
+        T1 = (Tok) { T_NAT, NULL, LIN, nl };
+        char* z = (e > P) ? e : P;
+        while (z>P && isspace((unsigned char)z[-1])) z--;
+        T1.s = slice(P, z);
+        while (P < e) { LIN += (*P == '\n'); P++; }
+        P += n;
+        return;
     } else {
         for (int i=0; SYMS[i]; i++) {
             size_t n = strlen(SYMS[i]);
@@ -178,8 +198,8 @@ static char* expect_tk (TK tk, const char* s) {
 }
 static char* expect_id (void) {
     static const char* KEYS[] = {
-        "await", "else", "false", "if", "import", "in", "loop", "on", "par",
-        "pin", "set", "spawn", "task", "true", "val", "var", "with", NULL
+        "await", "data", "else", "false", "func", "if", "import", "in", "loop",
+        "on", "par", "pin", "set", "spawn", "task", "true", "val", "var", "with", NULL
     };
     for (int i=0; KEYS[i]; i++) {
         if (is(KEYS[i])) {
@@ -190,14 +210,89 @@ static char* expect_id (void) {
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// VARIABLES
+// TYPES
 ///////////////////////////////////////////////////////////////////////////////
 
-typedef struct { char* id; char* c; bool mut; } Var;
+typedef struct Type Type;
+
+typedef struct { char* id; Type* type; } Field;
+
+struct Type {
+    char*  tag;         // :int  :pin
+    char*  c;           // its name in C: long  Ceu_pin     NULL: has no value
+    enum { PRIM, RECORD, OPAQUE, ALIAS, EMPTY, CONST } kind;
+    Type*  alias;       // ALIAS, CONST: the actual type
+    char*  val;         // CONST: the value in C
+    Field  fs[32];      // RECORD
+    int    n;
+    bool   evt;
+};
+
+static Type TNIL   = { .tag=":nil",   .c="void" };
+static Type TBOOL  = { .tag=":bool",  .c="bool" };
+static Type TINT   = { .tag=":int",   .c="long" };
+static Type TFLOAT = { .tag=":float", .c="double" };
+static Type TBYTES = { .tag=":bytes", .c="const char*" };
+
+static Type* TYPES[256] = { &TNIL, &TBOOL, &TINT, &TFLOAT, &TBYTES };
+static int   NTYPES = 5;
+
+static Type* type_find (const char* tag) {
+    for (int i=0; i<NTYPES; i++) {
+        if (!strcmp(TYPES[i]->tag, tag)) {
+            return TYPES[i];
+        }
+    }
+    return NULL;
+}
+
+// The type of a declaration.
+static Type* type (void) {
+    char* tag = expect_tk(T_TAG, "a type");
+    Type* t = type_find(tag);
+    if (t == NULL) {
+        error(T0.lin, "type %s is not declared", tag);
+    }
+    if (t->kind == ALIAS) {
+        t = t->alias;
+    }
+    if (t->c == NULL) {
+        error(T0.lin, "type %s has no value", tag);
+    }
+    return t;
+}
+
+static Type* field (Type* t, const char* id, int lin) {
+    for (int i=0; t->kind==RECORD && i<t->n; i++) {
+        if (!strcmp(t->fs[i].id, id)) {
+            return t->fs[i].type;
+        }
+    }
+    error(lin, "type %s has no field '%s'", t->tag, id);
+    return NULL;
+}
+
+// :mouse.button.dn  -->  mouse_button_dn
+static char* under (const char* s) {
+    char* r = cat(s, "");
+    for (char* p=r; *p; p++) if (*p == '.') *p = '_';
+    return r;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// VARIABLES AND FUNCTIONS
+///////////////////////////////////////////////////////////////////////////////
+
+typedef struct { char* id; char* c; bool mut; Type* type; } Var;
 
 static Var VARS[256];       // the visible ones, the innermost last
 static int NVARS = 0;
 static int NDCLS = 0;       // all variables, to have unique names in C
+
+typedef struct { char* id; char* c; Type* pars[16]; int n; Type* ret; } Func;
+
+static Func FUNCS[256];     // from the environment
+static int  NFUNCS = 0;
 
 static Buf HEAD, DCLS, CODE;
 static int NLBLS = 1;       // `case` labels (0 is the start)
@@ -213,196 +308,351 @@ static Var* var_get (const char* id) {
     return NULL;
 }
 
+static Func* func_get (const char* id) {
+    for (int i=0; i<NFUNCS; i++) {
+        if (!strcmp(FUNCS[i].id, id)) {
+            return &FUNCS[i];
+        }
+    }
+    return NULL;
+}
+
 static void line (Buf* b, int lin) {
     if (LINE) {
         put(b, "#line %d \"%s\"\n", lin, FILE_);
     }
 }
 
-// Every variable is static: its value survives an `await`.
-static Var* var_new (char* id, bool mut, const char* type, int lin) {
+static Var* var_add (char* id, char* c, bool mut, Type* type, int lin) {
     if (NVARS == 256) {
         error(lin, "too many variables");
     }
-    Buf c = {0};
-    put(&c, "%s_%d", id, ++NDCLS);
-    line(&DCLS, lin);
-    put(&DCLS, "static %s %s;\n", type, c.s);
-    VARS[NVARS] = (Var) { id, c.s, mut };
+    VARS[NVARS] = (Var) { id, c, mut, type };
     return &VARS[NVARS++];
 }
 
+// Every variable is static: its value survives an `await`.
+static Var* var_new (char* id, bool mut, Type* type, int lin) {
+    Buf c = {0};
+    put(&c, "%s_%d", id, ++NDCLS);
+    line(&DCLS, lin);
+    put(&DCLS, "static %s %s;\n", type->c, c.s);
+    return var_add(id, c.s, mut, type, lin);
+}
+
 ///////////////////////////////////////////////////////////////////////////////
-// EXPRESSIONS: the C text, and the type when it is a literal
+// EXPRESSIONS: the C text, and the type
 //
 // Precedences and arithmetic are the ones of C: an expression is copied.
 // A literal inside an operation is `long`, the type `:int` (`int` has 16
 // bits in AVR).
+//
+// `want` is the type that the context expects, or NULL: only a record
+// requires it.
 ///////////////////////////////////////////////////////////////////////////////
 
-typedef struct { char* s; const char* type; } Exp;      // type: NULL if unknown
+typedef struct { char* s; Type* type; bool lit; } Exp;      // lit: int literal
 
-static Exp expr (void);
+static Exp expr (Type* want);
 
-// [ '%', x=10, y=20 ]  -->  { '%', .x=10, .y=20 }
-static char* record (void) {
+static bool isnum (Type* t) {
+    return t==&TINT || t==&TFLOAT;
+}
+
+// `:int` is promoted to `:float`, never the opposite.
+static void check (Type* to, Type* fr, int lin) {
+    if (to!=fr && !(to==&TFLOAT && fr==&TINT)) {
+        error(lin, "expected type %s : have %s", to->tag, fr->tag);
+    }
+}
+
+static Exp expr_as (Type* to) {
+    int lin = T1.lin;
+    Exp e = expr(to);
+    check(to, e.type, lin);
+    return e;
+}
+
+// digitalRead($n)  -->  digitalRead(n)
+static char* native (char* s) {
     Buf b = {0};
+    put(&b, "%s", "");
+    while (*s) {
+        if (*s == '$') {
+            char* a = ++s;
+            while (isalnum((unsigned char)*s) || *s=='_') s++;
+            char* id = slice(a, s);
+            Var* v = var_get(id);
+            if (v == NULL) {
+                error(T0.lin, "variable '%s' is not declared", id);
+            }
+            put(&b, "%s", v->c);
+        } else {
+            put(&b, "%c", *s++);
+        }
+    }
+    return b.s;
+}
+
+// `:int code`: accepts the tag, and returns the code
+static char* native_tag (const char* s, char** tag) {
+    const char* p = s;
+    if (*p == ':') {
+        while (*p && !isspace((unsigned char)*p)) p++;
+    }
+    *tag = slice((char*)s, (char*)p);
+    while (isspace((unsigned char)*p)) p++;
+    return (char*) p;
+}
+
+// ['%', x=10]  -->  (Ceu_Rect) { .mode='%', .x=10 }
+// A value with no name takes the next field, and an omitted field is zero.
+static Exp record (Type* want) {
+    int lin = T1.lin;
+    if (want==NULL || want->kind!=RECORD) {
+        error(lin, want ? "unexpected record : expected type %s" : "unexpected record", want ? want->tag : "");
+    }
+    Buf  b = {0};
+    bool set[32] = {false};
+    int  pos = 0;
     accept("&");
     expect("[");
-    put(&b, "{ ");
+    put(&b, "(%s) {", want->c);
     while (!is("]")) {
-        if (T1.tk == T_CHR) {
-            next();
-            put(&b, "%s", T0.s);
-        } else {
-            put(&b, ".%s=", expect_id());
+        Field* f;
+        char* p = P;
+        while (*p==' ' || *p=='\t') p++;
+        if (T1.tk==T_ID && p[0]=='=' && p[1]!='=' && p[1]!='>') {
+            char* id = expect_id();
+            field(want, id, T0.lin);
+            for (f=want->fs; strcmp(f->id,id); f++);
             expect("=");
-            put(&b, "%s", (is("[") || is("&")) ? record() : expr().s);
+            pos = -1;
+        } else {
+            if (pos == -1) {
+                expected("a field");
+            }
+            if (pos == want->n) {
+                error(T1.lin, "too many values for type %s", want->tag);
+            }
+            f = &want->fs[pos++];
         }
+        if (set[f - want->fs]) {
+            error(T0.lin, "field '%s' is already set", f->id);
+        }
+        set[f - want->fs] = true;
+        put(&b, " .%s=%s", f->id, expr_as(f->type).s);
         if (!is("]")) {
             expect(",");
             if (!is("]")) {
-                put(&b, ", ");
+                put(&b, ",");
             }
         }
     }
     expect("]");
-    put(&b, " }");
-    return b.s;
+    put(&b, "%s }", (b.s[b.n-1] == '{') ? " 0" : "");
+    return (Exp) { b.s, want, false };
 }
 
-static char* arg (void) {
-    return (is("[") || is("&")) ? record() : expr().s;
+static void arg (Buf* b, Func* f, int i) {
+    if (i == f->n) {
+        error(T1.lin, "too many arguments to '%s'", f->id);
+    }
+    put(b, "%s%s", i ? ", " : "", expr_as(f->pars[i]).s);
 }
 
-// f(a,b)   f <- a   f &[...]   f(a) <-- b
-static Exp call_or_name (void) {
+// x   e.v   math.pi   f(a,b)   f <- a   f &[...]   f(a) <-- b
+static Exp call_or_name (bool* call) {
     int   lin = T1.lin;
     char* id  = expect_id();
     Var*  var = var_get(id);
     Buf   b   = {0};
-    put(&b, "%s", var ? var->c : id);
+    *call = false;
+
+    if (var) {
+        Type* t = var->type;
+        put(&b, "%s", var->c);
+        while (is(".") && !T1.nl) {
+            next();
+            char* x = expect_tk(T_ID, "a name");
+            t = field(t, x, T0.lin);
+            put(&b, ".%s", x);
+        }
+        if (!T1.nl && (is("(") || is("<-") || is("<--") || is("&"))) {
+            error(lin, "'%s' is a variable, not a function", id);
+        }
+        return (Exp) { b.s, t, false };
+    }
+
     bool dot = false;
     while (is(".") && !T1.nl) {
         next();
         dot = true;
-        put(&b, "%s%s", var ? "." : "_", expect_tk(T_ID,"a name"));
+        id = cat(cat(id,"."), expect_tk(T_ID,"a name"));
     }
-    if (var == NULL && !dot) {
-        error(lin, "variable '%s' is not declared", id);
+    var = var_get(id);
+    if (var) {
+        return (Exp) { var->c, var->type, false };
+    }
+    Func* f = func_get(id);
+    if (f == NULL) {
+        error(lin, "%s '%s' is not declared", dot ? "function" : "variable", id);
     }
 
-    bool call = false;
-    bool args = false;
+    int n = 0;
+    put(&b, "%s(", f->c);
     if (is("(") && !T1.nl) {
+        *call = true;
         next();
-        call = true;
-        put(&b, "(");
         while (!is(")")) {
-            put(&b, "%s%s", args ? ", " : "", arg());
-            args = true;
+            arg(&b, f, n++);
             if (!is(")")) {
                 expect(",");
             }
         }
         expect(")");
-        put(&b, ")");
     }
     if (is("<-") || is("<--") || (is("&") && !T1.nl)) {
-        if (call) {
-            b.s[--b.n] = '\0';      // reopens the call
-        } else {
-            put(&b, "(");
-        }
-        call = true;
+        *call = true;
         if (!accept("<-")) accept("<--");
-        put(&b, "%s%s)", args ? ", " : "", arg());
+        arg(&b, f, n++);
     }
-    if (call && var) {
-        error(lin, "'%s' is a variable, not a function", id);
+    if (!*call) {
+        error(lin, "'%s' is a function, and must be called", id);
     }
-    return (Exp) { b.s, NULL };
+    if (n < f->n) {
+        error(lin, "too few arguments to '%s'", id);
+    }
+    put(&b, ")");
+    return (Exp) { b.s, f->ret, false };
 }
 
-static Exp prim (void) {
+static char* operand (Exp e) {
+    return e.lit ? cat(e.s,"L") : e.s;
+}
+
+static Exp prim (Type* want) {
+    int lin = T1.lin;
     switch (T1.tk) {
         case T_INT:
         case T_CLOCK:
             next();
-            return (Exp) { T0.s, "long" };
+            return (Exp) { T0.s, &TINT, true };
+        case T_CHR:
+            next();
+            return (Exp) { T0.s, &TINT, false };
         case T_FLOAT:
             next();
-            return (Exp) { T0.s, "double" };
+            return (Exp) { T0.s, &TFLOAT, false };
         case T_STR:
             next();
-            return (Exp) { T0.s, "const char*" };
-        case T_TAG:
+            return (Exp) { T0.s, &TBYTES, false };
+        case T_TAG: {
             next();
-            for (char* p=T0.s; *p; p++) if (*p == '.') *p = '_';
-            return (Exp) { cat("TAG_",T0.s+1), "int" };
+            Type* t = type_find(T0.s);
+            if (t==NULL || t->kind!=CONST) {
+                error(lin, "tag %s has no value", T0.s);
+            }
+            return (Exp) { t->val, t->alias, false };
+        }
+        case T_NAT: {
+            next();
+            char* tag;
+            char* s = native_tag(T0.s, &tag);
+            Type* t = type_find(tag);
+            if (t && t->kind==ALIAS) {
+                t = t->alias;
+            }
+            if (t==NULL || t->c==NULL) {
+                error(lin, "expected a native with a type, as `:int ...`");
+            }
+            Buf b = {0};
+            put(&b, "(%s)", native(s));
+            return (Exp) { b.s, t, false };
+        }
         default:
             break;
     }
-    if (is("true") || is("false")) {
+    if (is("[") || is("&")) {
+        return record(want);
+    } else if (is("true") || is("false")) {
         next();
-        return (Exp) { T0.s, "bool" };
-    } else if (is("-") || is("!")) {
-        next();
-        char* op = T0.s;
-        Exp e = prim();
-        return (Exp) { cat(op,e.s), e.type };
+        return (Exp) { T0.s, &TBOOL, false };
+    } else if (accept("!")) {
+        Exp e = prim(NULL);
+        check(&TBOOL, e.type, lin);
+        return (Exp) { cat("!",e.s), &TBOOL, false };
+    } else if (accept("-")) {
+        Exp e = prim(NULL);
+        check(&TFLOAT, e.type, lin);
+        return (Exp) { cat(e.s[0]=='-' ? "- " : "-", e.s), e.type, e.lit };
     } else if (accept("(")) {
-        Exp e = expr();
+        Exp e = expr(want);
         expect(")");
-        if (e.type == NULL) {
+        if (!e.lit) {
             Buf b = {0};
             put(&b, "(%s)", e.s);
             e.s = b.s;
         }
         return e;
     } else if (accept("if")) {          // if c => a => b
+        Exp c = expr_as(&TBOOL);
+        expect("=>");
+        Exp t = expr(want);
+        expect("=>");
+        lin = T1.lin;
+        Exp f = expr(want);
+        Type* tp = (t.type==&TINT && f.type==&TFLOAT) ? f.type : t.type;
+        check(tp, f.type, lin);
         Buf b = {0};
-        put(&b, "(%s", expr().s);
-        expect("=>");
-        Exp t = expr();
-        put(&b, " ? %s", t.s);
-        expect("=>");
-        Exp f = expr();
-        put(&b, " : %s)", f.s);
-        return (Exp) { b.s, (t.type && f.type && !strcmp(t.type,f.type)) ? t.type : NULL };
+        put(&b, "(%s ? %s : %s)", c.s, operand(t), operand(f));
+        return (Exp) { b.s, tp, false };
     } else if (T1.tk == T_ID) {
-        return call_or_name();
+        bool call;
+        return call_or_name(&call);
     }
     expected("an expression");
     return (Exp) {0};
 }
 
-static char* operand (Exp e) {
-    bool isint = e.type && !strcmp(e.type,"long");
-    return isint ? cat(e.s,"L") : e.s;
-}
-
-static Exp expr (void) {
-    static const char* OPS[] = {
-        "==", "!=", "<=", ">=", "&&", "||", "+", "-", "*", "/", "%", "<", ">", NULL
+// Operators with precedence `lvl` or higher.
+static Exp binary (Type* want, int lvl) {
+    static const struct { const char* op; int lvl; } OPS[] = {
+        {"||",1}, {"&&",2}, {"==",3}, {"!=",3}, {"<=",4}, {">=",4}, {"<",4},
+        {">",4}, {"+",5}, {"-",5}, {"*",6}, {"/",6}, {"%",6}, {NULL,0}
     };
-    Exp e = prim();
+    Exp e = prim(want);
     while (!T1.nl) {
-        bool op = false;
-        for (int i=0; OPS[i]; i++) {
-            op = op || is(OPS[i]);
-        }
-        if (!op) {
+        int i = 0;
+        while (OPS[i].op && !is(OPS[i].op)) i++;
+        if (OPS[i].op==NULL || OPS[i].lvl<lvl) {
             break;
         }
         next();
-        char* o = T0.s;
-        Buf b = {0};
-        put(&b, "%s %s ", operand(e), o);
-        put(&b, "%s", operand(prim()));
-        e = (Exp) { b.s, NULL };
+        int   lin = T0.lin;
+        int   l   = OPS[i].lvl;
+        char* op  = T0.s;
+        Exp   f   = binary(NULL, l+1);
+        Type* a   = e.type;
+        Type* b   = f.type;
+        Type* t   = (l <= 4) ? &TBOOL : (a==&TFLOAT || b==&TFLOAT) ? &TFLOAT : &TINT;
+        bool ok =
+            (l <= 2)          ? (a==&TBOOL && b==&TBOOL) :
+            !strcmp(op,"%")   ? (a==&TINT && b==&TINT)   :
+            (isnum(a) && isnum(b)) ||
+                (l==3 && a==b && (a==&TBOOL || a->kind==OPAQUE));
+        if (!ok) {
+            error(lin, "invalid operation : %s %s %s", a->tag, op, b->tag);
+        }
+        Buf s = {0};
+        put(&s, "%s %s %s", operand(e), op, operand(f));
+        e = (Exp) { s.s, t, false };
     }
     return e;
+}
+
+static Exp expr (Type* want) {
+    return binary(want, 1);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -411,6 +661,7 @@ static Exp expr (void) {
 
 static int  TAB  = 3;
 static bool LOOP_ON = false;    // inside a `loop on`
+static int  EVTS = 0;
 
 static void out (const char* fmt, ...) {
     va_list ap;
@@ -426,14 +677,17 @@ static void out (const char* fmt, ...) {
 static int block (int trl);
 
 // :pin  :mouse.button.dn
-static char* event (void) {
-    char* s = expect_tk(T_TAG, "an event") + 1;
-    for (char* p=s; *p; p++) if (*p == '.') *p = '_';
-    return s;
+static Type* event (void) {
+    char* tag = expect_tk(T_TAG, "an event");
+    Type* t = type_find(tag);
+    if (t==NULL || !t->evt) {
+        error(T0.lin, "event %s is not declared", tag);
+    }
+    return t;
 }
 
 // &[n=2]  -->  evt->n != 2 || ...      NULL: no pattern
-static char* pattern (const char* evt) {
+static char* pattern (Type* evt) {
     if (T1.nl || !(is("&") || is("["))) {
         return NULL;
     }
@@ -442,8 +696,12 @@ static char* pattern (const char* evt) {
     expect("[");
     do {
         char* id = expect_id();
+        Type* t  = field(evt, id, T0.lin);
         expect("=");
-        put(&b, "%s((Ceu_%s*)ceu_val)->%s != %s", b.n ? " || " : "", evt, id, prim().s);
+        int lin = T1.lin;
+        Exp e = prim(NULL);
+        check(t, e.type, lin);
+        put(&b, "%s((%s*)ceu_val)->%s != %s", b.n ? " || " : "", evt->c, id, e.s);
     } while (accept(","));
     expect("]");
     return b.s;
@@ -458,25 +716,26 @@ static void no_loop_on (const char* s) {
 static void stmt_await (int trl) {
     no_loop_on("await");
     if (T1.tk == T_TAG) {
-        char* evt = event();
-        if (!strcmp(evt, "never")) {
+        if (!strcmp(T1.s, ":never")) {
+            next();
             out("return;");
             return;
         }
+        Type* evt = event();
         char* pat = pattern(evt);
         int lbl = NLBLS++;
         if (pat) {
             out("do {");
             TAB++;
         }
-        out("ceu_await(%d, EVT_%s, %d); return; case %d:;", trl, evt, lbl, lbl);
+        out("ceu_await(%d, EVT_%s, %d); return; case %d:;", trl, under(evt->tag+1), lbl, lbl);
         if (pat) {
             TAB--;
             out("} while (%s);", pat);
         }
     } else {
         CLOCK = true;
-        char* us = expr().s;
+        char* us = expr_as(&TINT).s;
         int lbl = NLBLS++;
         out("ceu_await_clock(%d, %s, %d); return; case %d:;", trl, us, lbl, lbl);
     }
@@ -494,20 +753,22 @@ static int stmt_loop (int trl) {
     no_loop_on("loop on");              // loop v on :evt { ... }
     char* id = is("on") ? NULL : expect_id();
     expect("on");
-    char* evt = event();
+    Type* evt = event();
     char* pat = pattern(evt);
     int   lbl = NLBLS++;
     int   old = NVARS;
     out("while (1) {");
     TAB++;
-    out("ceu_await(%d, EVT_%s, %d); return; case %d:;", trl, evt, lbl, lbl);
+    out("ceu_await(%d, EVT_%s, %d); return; case %d:;", trl, under(evt->tag+1), lbl, lbl);
     if (pat) {
         out("if (%s) continue;", pat);
     }
     if (id) {
-        char* tp = cat("Ceu_", evt);
-        Var*  v  = var_new(id, false, tp, lin);
-        out("%s = *(%s*)ceu_val;", v->c, tp);
+        if (evt->c == NULL) {
+            error(lin, "event %s has no value", evt->tag);
+        }
+        Var* v = var_new(id, false, evt->kind==ALIAS ? evt->alias : evt, lin);
+        out("%s = *(%s*)ceu_val;", v->c, evt->c);
     }
     TAB--;
     LOOP_ON = true;
@@ -546,32 +807,25 @@ static void stmt_dcl (void) {
         error(lin, "`pin` in an inner block is not implemented");
     }
     char* id = expect_id();
-    const char* type = NULL;
-    if (T1.tk == T_TAG) {
-        static const char* TYPES[][2] = {
-            {":int","long"}, {":float","double"}, {":bool","bool"}, {NULL,NULL}
-        };
-        next();
-        for (int i=0; TYPES[i][0]; i++) {
-            if (!strcmp(T0.s, TYPES[i][0])) {
-                type = TYPES[i][1];
-            }
+    if (is(".")) {                      // val math.pi = `:float M_PI`
+        while (accept(".")) {
+            id = cat(cat(id,"."), expect_tk(T_ID,"a name"));
         }
-        if (type == NULL) {
-            error(lin, "type %s is not implemented", T0.s);
+        expect("=");
+        if (T1.tk != T_NAT) {
+            expected("a native");
         }
+        Exp e = prim(NULL);
+        var_add(id, e.s, false, e.type, lin);
+        return;
     }
+    Type* t = (T1.tk == T_TAG) ? type() : NULL;
     expect("=");
-    Exp e = expr();
-    if (type == NULL) {
-        type = e.type;
+    Exp e = t ? expr_as(t) : expr(NULL);
+    if (e.type == &TNIL) {
+        error(lin, "variable '%s' has no value", id);
     }
-    if (type == NULL) {                 // gcc infers it
-        Buf b = {0};
-        put(&b, "__typeof__(%s)", e.s);
-        type = b.s;
-    }
-    Var* v = var_new(id, !strcmp(kind,"var"), type, lin);
+    Var* v = var_new(id, !strcmp(kind,"var"), t ? t : e.type, lin);
     out("%s = %s;", v->c, e.s);
 }
 
@@ -590,7 +844,148 @@ static void stmt_set (void) {
     }
     next();
     char* op = T0.s;
-    out("%s %s %s;", v->c, op, expr().s);
+    if (strcmp(op,"=") && !isnum(v->type)) {
+        error(lin, "invalid operation : %s %s", v->type->tag, op);
+    }
+    out("%s %s %s;", v->c, op, expr_as(v->type).s);
+}
+
+static void outermost (const char* s) {
+    if (TAB != 3) {
+        error(T0.lin, "`%s` must be in the outermost block", s);
+    }
+}
+
+// data :pin = [n :int, v :bool]    a record
+// data :clock = :int               another name for a type
+// data :Layer = `Pico_Layer*`      a type of C, opaque
+// data :draw                       an event with no value
+// data :output as `:int OUTPUT`    a tag with a value
+static void stmt_data (void) {
+    outermost("data");
+    int   lin = T0.lin;
+    char* tag = expect_tk(T_TAG, "a tag");
+    if (type_find(tag) || !strcmp(tag,":never")) {
+        error(lin, "type %s is already declared", tag);
+    }
+    Type* t = calloc(1, sizeof(Type));
+    char* c = cat("Ceu_", under(tag+1));
+    *t = (Type) { .tag=tag, .c=c, .evt=true };
+    if (is("as")) {
+        next();
+        Exp e = expr(NULL);
+        t->kind  = CONST;
+        t->alias = e.type;
+        t->val   = e.s;
+        t->c     = NULL;
+        t->evt   = false;
+    } else if (!accept("=")) {
+        t->kind = EMPTY;
+        t->c    = NULL;
+    } else if (accept("[")) {
+        t->kind = RECORD;
+        line(&HEAD, lin);
+        put(&HEAD, "typedef struct {");
+        do {
+            if (t->n == 32) {
+                error(T1.lin, "too many fields");
+            }
+            char* id = expect_id();
+            for (int i=0; i<t->n; i++) {
+                if (!strcmp(t->fs[i].id, id)) {
+                    error(T0.lin, "field '%s' is already declared", id);
+                }
+            }
+            Type* f = type();
+            t->fs[t->n++] = (Field) { id, f };
+            put(&HEAD, " %s %s;", f->c, id);
+        } while (accept(",") && !is("]"));
+        expect("]");
+        put(&HEAD, " } %s;\n", c);
+    } else if (T1.tk == T_NAT) {
+        next();
+        t->kind = OPAQUE;
+        t->evt  = false;
+        line(&HEAD, lin);
+        put(&HEAD, "typedef %s %s;\n", T0.s, c);
+    } else {
+        t->kind  = ALIAS;
+        t->alias = type();
+        line(&HEAD, lin);
+        put(&HEAD, "typedef %s %s;\n", t->alias->c, c);
+    }
+    if (NTYPES == 256) {
+        error(lin, "too many types");
+    }
+    TYPES[NTYPES++] = t;
+    if (t->evt) {
+        if (EVTS == 256-3) {
+            error(lin, "too many events");
+        }
+        put(&HEAD, "enum { EVT_%s = EVT_ENV+%d };\n", under(tag+1), EVTS++);
+    }
+}
+
+// func arduino.digital.read (n :int) -> :bool { `digitalRead($n)` }
+static void stmt_func (void) {
+    outermost("func");
+    int   lin = T0.lin;
+    char* id  = expect_id();
+    while (accept(".")) {
+        id = cat(cat(id,"."), expect_tk(T_ID,"a name"));
+    }
+    if (func_get(id) || var_get(id)) {
+        error(lin, "'%s' is already declared", id);
+    }
+    if (NFUNCS == 256) {
+        error(lin, "too many functions");
+    }
+    Func* f   = &FUNCS[NFUNCS++];
+    int   old = NVARS;
+    Buf   ps  = {0};
+    *f = (Func) { .id=id, .c=cat("f_",under(id)) };
+    expect("(");
+    while (!is(")")) {
+        if (f->n == 16) {
+            error(T1.lin, "too many parameters");
+        }
+        char* p = expect_id();
+        Type* t = type();
+        put(&ps, "%s%s %s", f->n ? ", " : "", t->c, p);
+        var_add(p, p, false, t, T0.lin);
+        f->pars[f->n++] = t;
+        if (!is(")")) {
+            expect(",");
+        }
+    }
+    expect(")");
+    expect("->");
+    f->ret = type();
+    expect("{");
+    if (T1.tk != T_NAT) {
+        error(T1.lin, "`func` with a body that is not a native is not implemented");
+    }
+    next();
+    line(&HEAD, lin);
+    put(&HEAD, "static %s %s (%s) { %s%s; }\n", f->ret->c, f->c,
+        f->n ? ps.s : "void", f->ret==&TNIL ? "" : "return ", native(T0.s));
+    expect("}");
+    NVARS = old;
+}
+
+// `C statements`   `:prelude C declarations`
+static void stmt_native (void) {
+    char* tag;
+    char* s = native_tag(T0.s, &tag);
+    if (!strcmp(tag, ":prelude")) {
+        outermost(":prelude");
+        line(&HEAD, T0.lin);
+        put(&HEAD, "%s\n", s);
+    } else if (*tag) {
+        error(T0.lin, "invalid native : %s", tag);
+    } else {
+        out("%s;", native(s));
+    }
 }
 
 static int stmt (int trl) {
@@ -605,12 +1000,20 @@ static int stmt (int trl) {
         stmt_dcl();
     } else if (accept("set")) {
         stmt_set();
+    } else if (accept("data")) {
+        stmt_data();
+    } else if (accept("func")) {
+        stmt_func();
+    } else if (T1.tk == T_NAT) {
+        next();
+        stmt_native();
     } else if (is("task") || is("spawn")) {
         error(T1.lin, "`%s` is not implemented", T1.s);
     } else if (T1.tk==T_ID && !is("if")) {
         int   lin = T1.lin;
-        char* s   = call_or_name().s;
-        if (s[strlen(s)-1] != ')') {
+        bool  call;
+        char* s   = call_or_name(&call).s;
+        if (!call) {
             error(lin, "expected a statement");
         }
         out("%s;", s);
@@ -665,40 +1068,72 @@ static char* read_all (const char* path) {
     return b.s;
 }
 
-int main (int argc, char** argv) {
-    for (int i=1; i<argc; i++) {
-        if (!strcmp(argv[i], "--no-line")) {
-            LINE = false;
-        } else if (FILE_==NULL && argv[i][0]!='-') {
-            FILE_ = argv[i];
-        } else {
-            FILE_ = NULL;
-            break;
-        }
-    }
-    if (FILE_ == NULL) {
-        fprintf(stderr, "usage: ceu [--no-line] file.ceu > file.c\n");
-        return 1;
-    }
-
-    P = read_all(FILE_);
+// Compiles a file, after its imports, which are in `src/`.
+static void file (const char* path) {
+    const char* old_file = FILE_;
+    char*  old_p   = P;
+    int    old_lin = LIN;
+    Tok    old_0 = T0, old_1 = T1;
+    FILE_ = path;
+    P     = read_all(path);
+    LIN   = 1;
+    T0 = T1 = (Tok) {0};
     next();
     while (accept("import")) {
-        put(&HEAD, "#include \"ceu_%s.h\"\n", expect_id());
+        static char* IMPS[16];
+        static int   NIMPS = 0;
+        char* id = expect_id();
+        int i = 0;
+        while (i<NIMPS && strcmp(IMPS[i],id)) i++;
+        if (i == NIMPS) {
+            if (NIMPS == 16) {
+                error(T0.lin, "too many imports");
+            }
+            IMPS[NIMPS++] = id;
+            file(cat(cat(CEU_DIR "/", id), ".ceu"));
+        }
     }
-    TRAILS = stmts(0);
+    int n = stmts(0);
+    if (n > TRAILS) {
+        TRAILS = n;
+    }
     if (T1.tk != T_EOF) {
         expected("a statement");
     }
+    FILE_ = old_file; P = old_p; LIN = old_lin; T0 = old_0; T1 = old_1;
+}
+
+int main (int argc, char** argv) {
+    int n = 0;
+    for (int i=1; i<argc; i++) {
+        if (!strcmp(argv[i], "--no-line")) {
+            LINE = false;
+        } else if (argv[i][0] == '-') {
+            n = 0;
+            break;
+        } else {
+            n++;
+        }
+    }
+    if (n == 0) {
+        fprintf(stderr, "usage: ceu [--no-line] env.ceu file.ceu > file.c\n");
+        return 1;
+    }
+    for (int i=1; i<argc; i++) {
+        if (argv[i][0] != '-') {
+            file(argv[i]);
+        }
+    }
     if (NLBLS > 256) {
-        error(LIN, "too many awaits");
+        fprintf(stderr, "ceu : too many awaits\n");
+        return 1;
     }
 
     if (CLOCK) {
         printf("#define CEU_CLOCK\n");
     }
     printf("#define CEU_TRAILS %d\n", TRAILS);
-    printf("#include \"ceu.h\"\n#include \"env.h\"\n%s\n", HEAD.s ? HEAD.s : "");
+    printf("#include \"ceu.h\"\n\n%s\n", HEAD.s ? HEAD.s : "");
     printf("%s\n", DCLS.s ? DCLS.s : "");
     printf("static void ceu_go (int lbl) {\n    switch (lbl) {\n        case 0:\n            ;\n");
     printf("%s    }\n}\n", CODE.s ? CODE.s : "");

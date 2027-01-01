@@ -362,6 +362,40 @@ From Atmos, only the declaration of the pool changes
 | 66 | `watching`           | `watching P { ... }` executes the block, and aborts it when the pattern `P` is satisfied | Atmos and Céu | decided |
 | 67 | Pool in an inner block | the memory of its slots is in that block (24, 53); when the block is aborted, the pool and its tasks go with it, and the next iteration takes the same memory | Atmos (scope), Céu (static memory) | decided |
 
+# Environments
+
+An environment is a file `env.ceu`, compiled before the program:
+
+```
+`:prelude #include <Arduino.h>`
+
+data :output as `:int OUTPUT`
+data :pin = [n :int, v :bool]
+
+func arduino.digital.read (n :int) -> :bool {
+    `digitalRead($n)`
+}
+```
+
+The compiler knows no environment.
+The provisional decisions are the simplest ones that the implementation
+required, and are to be reviewed when an example discusses them.
+
+## Decisions
+
+| #  | Subject              | Decision                                                                 | Source                                   | Status      |
+|----|----------------------|--------------------------------------------------------------------------|------------------------------------------|-------------|
+| 68 | Functions of an environment | declared in Ceu, with types, and a native body that calls C: ``func f (n :int) -> :bool { `g($n)` }`` | Atmos (native literal), Céu (typed declaration) | decided |
+| 69 | Type of a text       | `:bytes`; for now only a literal, `const char*` in C; its relation with vectors is still to be designed | Atmos | decided (name) |
+| 70 | Value of C           | an opaque type with a name: ``data :Layer = `Pico_Layer*` ``             | new (notation), Céu (`native _Pico_Layer`) | decided |
+| 71 | Another name for a type | `data :clock = :int`, as the type of an event whose value is not a record | new | provisional |
+| 72 | Event with no value  | `data :draw`                                                             | new                                      | provisional |
+| 73 | Tag with a value of C | ``data :output as `:int OUTPUT` ``, and `:output` in an expression is that `int` | new (after 37) | provisional |
+| 74 | Record               | takes the type that the context expects (16); values with no name come first, in the order of the fields; an omitted field is zero (see open 1) | Atmos (notation), C (initialization) | provisional |
+| 75 | Modes `'!'` and `'%'` | a field `mode :int`, the first of the record (see open 3); a character is an `int` | Atmos (type of a character) | provisional |
+| 76 | Native in an expression | with its type, `` `:float M_PI` ``; with no tag, it is a statement; `:prelude` is for declarations of C, in the place where it is written | Atmos (which has `:prelude.h` and `:prelude.c`) | provisional |
+| 77 | Constant of a module | ``val math.pi = `:float M_PI` ``, with no memory                         | new                                      | provisional |
+
 # Open
 
 1. **Optional arguments** (`pico.open &[title=..., dim=...]`, where fields may

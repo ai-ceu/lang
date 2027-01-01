@@ -1,3 +1,4 @@
-;;! tst/err-gcc.ceu:3:
+;; an error in a native comes from gcc, in the line of the program
+;;! tst/err-gcc.ceu:4:
 val x = 10
-tst.int(x.y)
+val y = `:int $x + nope`

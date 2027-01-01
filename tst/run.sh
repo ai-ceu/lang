@@ -9,9 +9,9 @@ ok=0; bad=0
 for f in tst/*.ceu; do
     err=$(sed -n 's/^;;! //p' "$f")
     sed -n 's/^;;> //p' "$f" > "$TMP/exp"
-    ./ceu "$f" > "$TMP/x.c" 2> "$TMP/out"
+    ./ceu tst/env/env.ceu "$f" > "$TMP/x.c" 2> "$TMP/out"
     if [ $? = 0 ]; then
-        ${CC:-cc} -Wall -Isrc -Itst "$TMP/x.c" -lm -o "$TMP/x" 2> "$TMP/out" && "$TMP/x" > "$TMP/out"
+        ${CC:-cc} -Wall -Wno-unused-function -Isrc -Itst/env "$TMP/x.c" -lm -o "$TMP/x" 2> "$TMP/out" && "$TMP/x" > "$TMP/out"
     fi
     if [ -n "$err" ]; then
         grep -qF -- "$err" "$TMP/out"

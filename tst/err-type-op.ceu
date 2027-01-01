@@ -1,0 +1,2 @@
+;;! line 2 : invalid operation : :bool + :int
+val x = true + 1

@@ -1,0 +1,2 @@
+;;! line 2 : event :nope is not declared
+await :nope
