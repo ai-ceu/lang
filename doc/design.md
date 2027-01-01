@@ -433,3 +433,16 @@ required, and are to be reviewed when an example discusses them.
 7. **Value of a `watching`** (66, discarded in birds 06). In Atmos, it is a
    boolean plus the values of the block or of the pattern, which depends on
    how Ceu is to have multiple values.
+8. **Which inputs generate events** (43, 45, 46; `env-arduino`). An
+   environment should not generate an event that no one awaits, and a pin is
+   a number chosen at run time (`arduino.pin.mode(pin, :input)`,
+   `await :pin &[n=2]`), so the compiler does not know the pins in use. What
+   the design has today: one event type for any pin (45), a filter by a
+   pattern (46), and an explicit mode (43). Nothing yet says which pins are
+   watched.
+    - A. the mode decides, at run time: `arduino.pin.mode(n, :input)` makes
+      the pin generate events (new, follows 43)
+    - B. the compiler collects the constant patterns of the program,
+      `&[n=2]`, and a pin that is not constant is an error or watches all
+      (new)
+    - C. a static declaration of each input (Céu, `input on/off PIN_02`)
