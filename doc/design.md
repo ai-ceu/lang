@@ -142,6 +142,26 @@ example 1.
 | 43 | Mode of a pin        | explicit, once: `arduino.pin.mode(13, :output)`                          | Arduino (`pinMode`)                      | decided     |
 | 44 | Level of a pin       | a `bool`, `true` or `false`, not `:high` and `:low`, nor `1` and `0`     | Céu (`high/low` is another name of `bool`; as CircuitPython, TinyGo) | decided |
 
+# Example 4: blink 02
+
+[`exs/blink/blink-02.ceu`][blink-02] in `ai-ceu/env-arduino`: three LEDs that
+blink at different rates, each in a branch of a `par`:
+
+```
+par {
+    loop { ... await 1s ... }
+} with {
+    loop { ... await 500ms ... }
+} with {
+    loop { ... await 250ms ... }
+}
+```
+
+It requires no new decision: the three loops are written in full, as in the
+Céu program, with the `par` of 22 and the calls and timers of example 3.
+
+[blink-02]: https://github.com/ai-ceu/env-arduino/blob/main/exs/blink/blink-02.ceu
+
 # Open
 
 1. **Optional arguments** (`pico.open &[title=..., dim=...]`, where fields may
