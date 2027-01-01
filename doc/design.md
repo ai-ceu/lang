@@ -48,14 +48,14 @@ memory is allocated.
 |----|----------------------|--------------------------------------------------------------------------|------------------------------------------|-------------|
 | 1  | Blocks               | `{ ... }`                                                                | Atmos                                    | decided     |
 | 2  | Comments             | `;; ...`                                                                 | Atmos                                    | decided     |
-| 3  | Declarations         | `val` (immutable), `var` (mutable), `pin` (owner)                        | Atmos                                    | decided     |
+| 3  | Declarations         | `val` (immutable), `var` (mutable), `own` (owner; it was `pin`, see 92)  | Atmos                                    | decided     |
 | 4  | Assignment           | `set x = e`                                                              | Atmos                                    | decided     |
 | 5  | End of statement     | line break, no `;`                                                       | Atmos                                    | decided     |
 | 6  | Libraries            | `import math`, then `math.sin(x)`                                        | Atmos                                    | decided     |
 | 7  | Environment calls    | a call, `pico.open &[...]`, not one output event per setting             | Atmos                                    | decided     |
 | 8  | `[field=...]`        | a record of a fixed type, checked at compile time                        | Atmos (notation), Céu (`data`)           | decided, to be detailed (14) |
-| 9  | Owned resources      | `pin x = ...`, released at the end of the block                          | Atmos                                    | decided     |
-| 10 | Escape of a `pin`    | a compile error, not a runtime error                                     | Céu (scope rule of aliases)              | decided     |
+| 9  | Owned resources      | `own x = ...`, released at the end of the block                          | Atmos                                    | decided     |
+| 10 | Escape of an `own`   | a compile error, not a runtime error                                     | Céu (scope rule of aliases)              | decided     |
 | 11 | Call with a pipe     | `f <- [...]`                                                             | Atmos                                    | decided     |
 | 12 | Task declaration     | `task T (...) { ... }`                                                   | Atmos                                    | decided     |
 | 13 | Type annotation      | after the name: `y :float`                                               | dceu (position)                          | decided     |
@@ -253,7 +253,7 @@ The pool has no limit here, and birds 04 introduces one.
 | 50 | Declaration with a type | `var x :int = 10`: the type is a tag (confirms 13 and 14 for all declarations) | dceu | provisional (as 14) |
 | 51 | Type of a vector     | a suffix on the tag of the element: `:int[10]` has fixed memory, `:int[]` is in the heap | Céu (dimension of `var[10] int vs`), C (position) | decided |
 | 52 | Elements of a pool   | tasks of a single type, declared in the pool, so that each slot has a known size | Céu (`pool[] Bird`) | decided |
-| 53 | Declaration of a pool | its own keyword, with the suffix of a vector and no constructor: `pool birds :Bird[5]` (fixed memory), `pool birds :Bird[]` (heap). A pool is always a pin: it is not copied, moved, or reassigned. `val bs = birds` is a reference to it (17). As a type, `:Bird[5]` is not ambiguous: a task is not a value, and there is no vector of tasks | Céu (`pool`), new (notation) | decided |
+| 53 | Declaration of a pool | its own keyword, with the suffix of a vector and no constructor: `pool birds :Bird[5]` (fixed memory), `pool birds :Bird[]` (heap). A pool is always an `own`: it is not copied, moved, or reassigned. `val bs = birds` is a reference to it (17). As a type, `:Bird[5]` is not ambiguous: a task is not a value, and there is no vector of tasks | Céu (`pool`), new (notation) | decided |
 | 54 | Dictionaries         | postponed until an example needs one: records are `data` and sequences are vectors | - | postponed |
 | 55 | `spawn` into a pool  | `spawn @birds Bird(y, speed)`                                            | Atmos                                    | decided     |
 | 56 | `spawn` into a full pool | creates nothing and evaluates to `nil`, which the program may ignore | Atmos (`nil`), Céu (`var&?`) | decided |
@@ -395,7 +395,7 @@ required, and are to be reviewed when an example discusses them.
 | 75 | Modes `'!'` and `'%'` | a field `mode :int`, the first of the record (see open 3); a character is an `int` | Atmos (type of a character) | provisional |
 | 76 | Native in an expression | with its type, `` `:float M_PI` ``; with no tag, it is a statement; `:prelude` is for declarations of C, in the place where it is written | Atmos (which has `:prelude.h` and `:prelude.c`) | provisional |
 | 77 | Constant of a module | ``val math.pi = `:float M_PI` ``, with no memory                         | new                                      | provisional |
-| 78 | `pin` as a name      | `pin` is a keyword only at the start of a declaration, so that `task Blink (pin :int, ...)` of blink 04 is valid | new | provisional |
+| 78 | `pin` as a name      | `pin` is no longer a keyword (92), so that `task Blink (pin :int, ...)` of blink 04 is valid | new | decided |
 | 79 | Full pool            | the arguments of a `spawn` are not evaluated when the pool is full (details 56) | new | provisional |
 | 80 | Order in a pool      | an instance takes the first free slot, and events traverse the slots in order, so a new task may react before an older one; the tasks of a pool in the heap react after all others | Céu (slots) | provisional |
 | 81 | `break` and `par`    | `until`, `while`, and `break` may leave a `par` or a `watching` inside the loop, which aborts all of its branches | Atmos and Céu | decided |
@@ -409,6 +409,52 @@ required, and are to be reviewed when an example discusses them.
 | 89 | Output with a tag    | a call with the pin as a tag, `arduino.digital.write(:pin.13, v)`, not an output event (7), so that the environment knows the output pins at compile time | Atmos (call), Céu (static `OUT_13`) | decided |
 | 90 | Choice of an environment | `ceu --env=dir prog.ceu`: the directory has `env.ceu`, compiled before the program, and `env.cfg`, which says what the build needs; the compiler calls the C compiler | Atmos (`--env`, `env.atm`, `env.cfg`) | decided |
 | 91 | Division             | `/` is always a float (`7 / 2` is `3.5`), and `//` is the division of integers, which truncates towards zero (`-7 // 2` is `-3`) | Atmos (not C and Céu, where `/` of integers is an integer) | decided |
+
+# Memory
+
+The values of Ceu are of three classes:
+
+1. basic values (`10`, `true`, a tag), which are always copied;
+2. compound values of fixed size, the *flat data*: a `data` with no
+   recursion, as a point, a rectangle, or the value of an event;
+3. compound values in the heap, as a vector with no limit or a recursive
+   `data`, which are still to be designed.
+
+The decisions below are for the flat data.
+A compound value is only used by reference, as in Atmos and Java, and a
+declaration says where its memory is:
+
+```
+data :Point = [x :int, y :int]
+data :Rect  = [own tl :Point, own br :Point]    ;; embedded: 4 ints
+data :Line  = [val a :Point, val b :Point]      ;; referenced: 2 pointers
+
+own p = [x=10, y=20]        ;; the memory is here, in the block
+val q = p                   ;; a reference to `p`, with no copy
+set q.x = 99                ;; `p.x` is 99
+own r = copy(p)             ;; a copy is explicit
+
+func mk (x :int)     -> own :Point { ... }      ;; a new value
+func id (val p :Point) -> val :Point { ... }    ;; a reference
+```
+
+The difference from pointers is that only what holds a value is marked (a
+declaration, a field, a parameter, a return): there is one type, `:Point`,
+and every use reads the same, with no `&`, `*`, or `->`.
+
+## Decisions
+
+| #  | Subject              | Decision                                                                 | Source                                   | Status      |
+|----|----------------------|--------------------------------------------------------------------------|------------------------------------------|-------------|
+| 92 | `own`                | the new name of `pin` (3, 9, 10, 53): in Ceu it is the memory itself, not a mark on a value of the heap, and `pin` is also a common name in a microcontroller (78) | new (Atmos has `pin`) | decided |
+| 93 | Only references      | every name of a compound value is a reference: `own` is the place of the memory, `val` and `var` refer to it, an access is always `t.v`, and the type is the same for all of them | Atmos (as Java) | decided |
+| 94 | `var` and `own`      | a `var` may refer to another value (`set q = p2`, 17); there is no `own var`, since a place does not change its address | Atmos (`var`), new (no `pin var`) | decided |
+| 95 | Copy                 | never implicit: a reference may not leave the block of its memory, which is a compile error (10), and a copy is written, `copy(x)` | Atmos (`invalid escape`, `data.copy`) | decided |
+| 96 | Constructor          | may be the value of a `val`: it is then an anonymous value in the block (23), and the `val` refers to it; with an `own`, it is built in place | new | decided |
+| 97 | Assignment to an `own` | `set p = [x=1, y=2]` writes over the same memory, and every reference to `p` sees the new content; no value leaves the place, so nothing is counted | C (assignment of a struct) | decided |
+| 98 | Field of a `data`    | of a compound type, always with a word: `own tl :Point` is embedded, `val tl :Point` is a reference (`var`, one that may refer to another value); a field of a basic type has no word | new (the words of a block) | decided |
+| 99 | Return of a function | of a compound type, always with a word: `-> own :Point` gives a new value, which may go to an `own`; `-> val :Point` gives a reference, which needs a `copy` to go to an `own` | new | decided |
+| 100 | Parameter           | of a compound type, always with a word: `own p :Point` is memory of the function or task, and only takes a new value or a `copy` (as a task that outlives its caller requires); `val p :Point` is a reference; a parameter of a basic type has no word, and `var` is optional | Atmos (`pin` parameter), new | decided |
 
 # Open
 
@@ -444,3 +490,15 @@ required, and are to be reviewed when an example discusses them.
    how Ceu is to have multiple values.
 8. **Which inputs generate events**: resolved by 88.
 9. **Division of integers**: resolved by 91.
+10. **Reference counting** (92 to 100). The flat data need none. Whether
+    the values of the heap (class 3) may also have none is open.
+11. **Level of a returned reference** (99): which block the result of
+    `-> val :T` is assumed to belong to.
+    - A. always the block of the caller (new)
+    - B. tied to the arguments (as the lifetimes of Rust)
+12. **Values of the heap**: `new`, a recursive `data`
+    (`data :List = [v :int, val next :List]`, as the `pool[] List` of Céu),
+    and a vector with no limit under a live reference.
+13. **Assignment that changes a subtype** (35, 97): the new content of an
+    `own` may be of another subtype, while a reference still expects the
+    old one.
