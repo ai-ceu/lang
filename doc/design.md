@@ -226,6 +226,41 @@ The task, the spawns, and `await :never` are the ones of example 1.
 |----|----------------------|--------------------------------------------------------------------------|------------------------------------------|-------------|
 | 49 | Time as a value      | a time is passed as a time, `dt :int` with `Blink(11, 1s)` and `await dt`, not as a count converted at the await (`await (ms)ms`); follows 41 | Atmos (a clock is a number), not Céu | decided |
 
+# Example 7: birds 03
+
+[`exs/birds/birds-03.ceu`][birds-03], which differs from birds 02 in its end:
+
+```
+pool birds :Bird[]
+loop i in (1, 6) {
+    spawn @birds Bird(0.20*i - 0.10, 0.02*i + 0.15)
+}
+
+await :never
+```
+
+From Atmos, the declaration of the pool changes (`pin birds = tasks()`), and
+the `await :never` (28).
+In the arguments, `i` is an `int`, promoted to `float` (31).
+The pool has no limit here, and birds 04 introduces one.
+
+[birds-03]: https://github.com/ai-ceu/env-pico/blob/main/exs/birds/birds-03.ceu
+
+## Decisions
+
+| #  | Subject              | Decision                                                                 | Source                                   | Status      |
+|----|----------------------|--------------------------------------------------------------------------|------------------------------------------|-------------|
+| 50 | Declaration with a type | `var x :int = 10`: the type is a tag (confirms 13 and 14 for all declarations) | dceu | provisional (as 14) |
+| 51 | Type of a vector     | a suffix on the tag of the element: `:int[10]` has fixed memory, `:int[]` is in the heap | Céu (dimension of `var[10] int vs`), C (position) | decided |
+| 52 | Elements of a pool   | tasks of a single type, declared in the pool, so that each slot has a known size | Céu (`pool[] Bird`) | decided |
+| 53 | Declaration of a pool | its own keyword, with the suffix of a vector and no constructor: `pool birds :Bird[5]` (fixed memory), `pool birds :Bird[]` (heap). A pool is always a pin: it is not copied, moved, or reassigned. `val bs = birds` is a reference to it (17). As a type, `:Bird[5]` is not ambiguous: a task is not a value, and there is no vector of tasks | Céu (`pool`), new (notation) | decided |
+| 54 | Dictionaries         | postponed until an example needs one: records are `data` and sequences are vectors | - | postponed |
+| 55 | `spawn` into a pool  | `spawn @birds Bird(y, speed)`                                            | Atmos                                    | decided     |
+| 56 | `spawn` into a full pool | creates nothing and evaluates to `nil`, which the program may ignore | Atmos (`nil`), Céu (`var&?`) | decided |
+| 57 | `nil`                | a reference may be `nil` with no mark in its type, and an access to `nil` is an error at run time. The error must always be a null access, as in Java, never a wild pointer: a reference to data never dangles (17), and a reference to a task of a pool must be set to `nil` when the task terminates (open 2) | Atmos | provisional (see open 6) |
+| 58 | Check of `nil`       | an option of the build: with checks, an access to `nil` is reported in any target; with no checks, it costs nothing, and is undefined in a microcontroller, where address 0 does not fault. The default is with no checks | Atmos (`pin=:unchecked`) | decided |
+| 59 | Numeric loop         | `loop i in (1, 6) { ... }`, with the end excluded (1 to 5)              | Atmos                                    | decided     |
+
 # Open
 
 1. **Optional arguments** (`pico.open &[title=..., dim=...]`, where fields may
@@ -249,3 +284,9 @@ The task, the spawns, and `await :never` are the ones of example 1.
    at each evaluation. In Ceu, a temporary record is on the stack (23) and a
    pattern becomes a comparison of fields, so that `[n=2]` and `&[n=2]` cost
    the same. The `&` may be unnecessary in a pattern, or in the language.
+6. **A mark for a type that admits `nil`** (57). For now there is none.
+    - A. `?` in the type (`:Bird?`, `:int?`), one test, and a plain use
+      inside the `if` until the next `await`; `b!` only to assert with no
+      test (new, as Kotlin and Swift)
+    - B. `?` in the type, and `b!` in every access (Céu)
+    - C. no mark, an error at run time (Atmos), the current choice
