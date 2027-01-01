@@ -1340,7 +1340,7 @@ static int stmt_par (int trl, Par par) {
 static int stmt_dcl (int trl) {
     char* kind = T0.s;
     int   lin  = T0.lin;
-    if ((!strcmp(kind,"own") || !strcmp(kind,"pin")) && (TAB!=3 || TASK || FUNC)) {
+    if (!strcmp(kind,"own") && (TAB!=3 || TASK || FUNC)) {
         error(lin, "`own` in an inner block is not implemented");
     }
     char* id = expect_id();
@@ -1792,8 +1792,7 @@ static int stmt_one (int trl) {
         return stmt_par(trl, WATCHING);
     } else if (accept("until") || accept("while") || accept("break")) {
         stmt_break();
-    } else if (accept("val") || accept("var") || accept("own")
-            || accept("pin")) {       // old name of `own`, until env-pico changes
+    } else if (accept("val") || accept("var") || accept("own")) {
         return stmt_dcl(trl);
     } else if (accept("set")) {
         return stmt_set(trl);
