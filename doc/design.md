@@ -330,6 +330,38 @@ and the next `spawn` creates a new one.
 | 64 | Leaving a loop       | `until (c)` in the body, and also `while` and `break`                    | Atmos (Céu has only `break`)             | decided     |
 | 65 | Task that terminates | its return type is written `-> :nil` when it gives no value (27), and the value of its body is discarded; its slot in a pool is free again | Céu (`-> none`) | decided |
 
+# Example 10: birds 06
+
+[`exs/birds/birds-06.ceu`][birds-06], which differs from birds 05 in its end:
+the pool moves into a block that a click aborts.
+
+```
+math.randomseed()
+loop {
+    watching :mouse.button.dn {
+        pool birds :Bird[5]
+        loop on 500ms {
+            spawn @birds Bird(y,s) where {
+                y = math.random()
+                s = 0.15 + math.random()/10
+            }
+        }
+    }
+}
+```
+
+From Atmos, only the declaration of the pool changes
+(`pin birds = tasks(5)`).
+
+[birds-06]: https://github.com/ai-ceu/env-pico/blob/main/exs/birds/birds-06.ceu
+
+## Decisions
+
+| #  | Subject              | Decision                                                                 | Source                                   | Status      |
+|----|----------------------|--------------------------------------------------------------------------|------------------------------------------|-------------|
+| 66 | `watching`           | `watching P { ... }` executes the block, and aborts it when the pattern `P` is satisfied | Atmos and Céu | decided |
+| 67 | Pool in an inner block | the memory of its slots is in that block (24, 53); when the block is aborted, the pool and its tasks go with it, and the next iteration takes the same memory | Atmos (scope), Céu (static memory) | decided |
+
 # Open
 
 1. **Optional arguments** (`pico.open &[title=..., dim=...]`, where fields may
@@ -359,3 +391,6 @@ and the next `spawn` creates a new one.
       test (new, as Kotlin and Swift)
     - B. `?` in the type, and `b!` in every access (Céu)
     - C. no mark, an error at run time (Atmos), the current choice
+7. **Value of a `watching`** (66, discarded in birds 06). In Atmos, it is a
+   boolean plus the values of the block or of the pattern, which depends on
+   how Ceu is to have multiple values.
