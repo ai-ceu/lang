@@ -192,6 +192,40 @@ is the one of 18.
 | 47 | `&` in a pattern     | written, `&[n=2]`, as a constant record (26)                             | Atmos (idioms: the pattern is a constant table) | provisional (see Open 5) |
 | 48 | Pipe into a call     | `f(a) <-- g(b)` is `f(a, g(b))`: a pipe into a call inserts the argument as the last one (`<-`, `<--`); extends 11 | Atmos | decided |
 
+# Example 6: blink 04
+
+[`exs/blink/blink-04.ceu`][blink-04] in `ai-ceu/env-arduino`, from the Céu
+program of [`ceu-arduino/driver-wclock`][wclock]: blink 02 with a task.
+
+```
+task Blink (pin :int, dt :int) -> :never {
+    arduino.pin.mode(pin, :output)
+    loop {
+        arduino.digital.write(pin, true)
+        await dt
+        arduino.digital.write(pin, false)
+        await dt
+    }
+}
+
+spawn Blink(11, 1s)
+spawn Blink(12, 500ms)
+spawn Blink(13, 250ms)
+
+await :never
+```
+
+The task, the spawns, and `await :never` are the ones of example 1.
+
+[blink-04]: https://github.com/ai-ceu/env-arduino/blob/main/exs/blink/blink-04.ceu
+[wclock]:   https://github.com/ceu-arduino/driver-wclock
+
+## Decisions
+
+| #  | Subject              | Decision                                                                 | Source                                   | Status      |
+|----|----------------------|--------------------------------------------------------------------------|------------------------------------------|-------------|
+| 49 | Time as a value      | a time is passed as a time, `dt :int` with `Blink(11, 1s)` and `await dt`, not as a count converted at the await (`await (ms)ms`); follows 41 | Atmos (a clock is a number), not Céu | decided |
+
 # Open
 
 1. **Optional arguments** (`pico.open &[title=..., dim=...]`, where fields may
