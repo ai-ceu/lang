@@ -1,0 +1,16 @@
+;;>    0 int 7
+;;>    0 int 3
+;;>    0 int 12
+;;>    0 int 3
+task T (a :int, b :int) -> :nil {
+    tst.int(a + b)
+}
+val a = 3
+spawn T(a,b) where {
+    a = 5
+    b = a - 3
+}
+tst.int(a)
+val x = a * b where { b = 4 }
+tst.int(x)
+tst.int(a)

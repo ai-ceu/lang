@@ -1,4 +1,6 @@
-;;! line 4 : `spawn` into a pool is not implemented
+;;! line 6 : expected task 'T' : have 'U'
 task T () -> :nil {
 }
-spawn @ts T()
+task U () -> :nil { }
+pool ts :T[2]
+spawn @ts U()

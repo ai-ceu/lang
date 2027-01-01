@@ -18,8 +18,12 @@ An environment provides the events and the functions, in a file `env.ceu`:
 
 What is implemented:
 
-- `task T (...) -> :nil` or `-> :never`, and `spawn T(...)`, with no pools
-- `par`, `loop`, `loop v on :evt &[...]`
+- `task T (...) -> :nil` or `-> :never`, and `spawn T(...)`
+- `pool ts :T[5]` (fixed memory), `pool ts :T[]` (heap), and `spawn @ts T(...)`
+- `par`, `par :any`, `par :all`, `watching :evt { ... }`
+- `loop`, `loop v on :evt &[...]`, `loop on 1s`, `loop i in (1, 6)`
+- `until`, `while`, `break`, which cannot leave a `par`
+- `s where { x = ... }` after a statement
 - `await 1s`, `await :evt &[...]`, `await :never`
 - `val`, `var`, `pin` (only in the outermost block), `set`
 - expressions, with the precedences and the arithmetic of C; `if c => a => b`
@@ -42,6 +46,9 @@ What is implemented:
 - A task is a `struct` with its parameters and variables, and a function as the
   one of the program. Each `spawn` reserves one `struct`, `static` or inside
   the one of the parent task. The end of a block stops the trails of its tasks.
+- A pool with a limit is a vector of these structs, and reserves their trails.
+  A pool with no limit is a list in the heap, and the vector of trails grows;
+  this code is compiled only if the program has such a pool.
 
 `src/ceu.h` is the runtime: an event marks the trails that await it, and then
 runs them in order.

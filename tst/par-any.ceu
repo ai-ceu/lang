@@ -1,0 +1,31 @@
+;; the first branch to terminate aborts the others, also while they start
+;;>    0 int 1
+;;>    0 int 10
+;;>  300 int 2
+;;>  600 int 2
+;;>  900 int 10
+;;>  900 int 2
+;;> 1200 int 2
+;;> 1500 int 2
+;;> 1800 int 10
+;;> 1800 int 2
+;;> 2100 int 2
+par :any {
+    tst.int(1)
+} with {
+    tst.int(99)
+}
+loop {
+    tst.int(10)
+    par :any {
+        loop on :tick {
+            tst.int(2)
+        }
+    } with {
+        par :any {
+            await 900ms
+        } with {
+            await :never
+        }
+    }
+}

@@ -198,8 +198,9 @@ static char* expect_tk (TK tk, const char* s) {
 }
 static char* expect_id (void) {
     static const char* KEYS[] = {
-        "await", "data", "else", "false", "func", "if", "import", "in", "loop",
-        "on", "par", "set", "spawn", "task", "true", "val", "var", "with", NULL
+        "await", "break", "data", "else", "false", "func", "if", "import", "in",
+        "loop", "on", "par", "pool", "set", "spawn", "task", "true", "until", "val", "var", "watching",
+        "where", "while", "with", NULL
     };
     for (int i=0; KEYS[i]; i++) {
         if (is(KEYS[i])) {
@@ -220,12 +221,15 @@ typedef struct { char* id; Type* type; } Field;
 struct Type {
     char*  tag;         // :int  :pin
     char*  c;           // its name in C: long  Ceu_pin     NULL: has no value
-    enum { PRIM, RECORD, OPAQUE, ALIAS, EMPTY, CONST } kind;
+    enum { PRIM, RECORD, OPAQUE, ALIAS, EMPTY, CONST, POOL } kind;
     Type*  alias;       // ALIAS, CONST: the actual type
     char*  val;         // CONST: the value in C
     Field  fs[32];      // RECORD
     int    n;
     bool   evt;
+    struct Task* task;  // POOL: of its elements
+    int    size;        //       0 if it is in the heap
+    char*  trl;         //       its first trail
 };
 
 static Type TNIL   = { .tag=":nil",   .c="void" };
@@ -294,7 +298,7 @@ typedef struct { char* id; char* c; char* ids[16]; Type* pars[16]; int n; Type* 
 static Func FUNCS[256];     // from the environment
 static int  NFUNCS = 0;
 
-typedef struct {
+typedef struct Task {
     Func f;             // name and parameters
     int  trails;
     int  lbls;          // its labels are less than it
@@ -309,6 +313,7 @@ static Buf HEAD, STRUCTS, DCLS, BODIES, CODE;
 static int NLBLS = 1;       // `case` labels (0 is the start)
 static int TRAILS = 1;      // a vector needs at least one
 static bool CLOCK = false;
+static bool HEAP  = false;
 
 static Var* var_get (const char* id) {
     for (int i=NVARS-1; i>=0; i--) {
@@ -677,6 +682,9 @@ static int  TAB  = 3;
 static bool LOOP_ON = false;    // inside a `loop on`
 static int  EVTS = 0;
 static bool NEVER = false;      // the last statement never terminates
+static bool* BREAK = NULL;      // the innermost loop has a `break`
+static int   HOLD = 0;          // trails that the last statement keeps until the end of its block
+static bool HELD = false;       // the last block has such trails
 
 static void out (const char* fmt, ...) {
     va_list ap;
@@ -734,6 +742,11 @@ static char* pattern (Type* evt) {
     return b.s;
 }
 
+// Stops the trails, and the tasks in them.
+static void stop (int trl, int n) {
+    out("ceu_stop(%s, %d, %s);", trail(trl), n, TASK ? "self" : "NULL");
+}
+
 static void no_loop_on (const char* s) {
     if (LOOP_ON) {
         error(T0.lin, "unexpected `%s` inside `loop on`", s);
@@ -770,69 +783,209 @@ static int stmt_await (int trl) {
     return 1;
 }
 
+// The body of a loop. A `break` skips the end of the body, which stops its
+// tasks, so they stop after the loop.
+static int body (int trl) {
+    bool  brk = false;
+    bool* old = BREAK;
+    BREAK = &brk;
+    int n = block(trl);
+    BREAK = old;
+    out("}");
+    if (brk && HELD) {
+        stop(trl, n);
+    }
+    NEVER = !brk;
+    return n;
+}
+
 static int stmt_loop (int trl) {
     int lin = T0.lin;
     if (is("{")) {                      // loop { ... }
         out("while (1) {");
-        int n = block(trl);
-        out("}");
-        NEVER = true;
+        return body(trl);
+    }
+
+    int   old = NVARS;
+    char* id  = is("on") ? NULL : expect_id();
+
+    if (id && accept("in")) {           // loop i in (1, 6) { ... }
+        expect("(");
+        char* a = expr_as(&TINT).s;
+        expect(",");
+        Exp b = expr_as(&TINT);
+        const char* lt = "<";
+        char* inc = "++";
+        if (accept(",")) {
+            bool neg = accept("-");
+            lt  = neg ? ">" : "<";
+            inc = cat(neg ? " -= " : " += ", expect_tk(T_INT,"a literal step"));
+        }
+        expect(")");
+        if (!b.lit) {
+            Var* v = var_new("end", false, &TINT, lin);
+            out("%s = %s;", v->c, b.s);
+            b.s = v->c;
+            NVARS--;
+        }
+        Var* v = var_new(id, false, &TINT, lin);
+        out("for (%s = %s; %s %s %s; %s%s) {", v->c, a, v->c, lt, b.s, v->c, inc);
+        int n = body(trl);
+        NEVER = false;
+        NVARS = old;
         return n;
     }
 
-    no_loop_on("loop on");              // loop v on :evt { ... }
-    char* id = is("on") ? NULL : expect_id();
+    no_loop_on("loop on");              // loop v on :evt { ... }   loop on 1s { ... }
     expect("on");
-    Type* evt = event();
-    char* pat = pattern(evt);
-    int   lbl = NLBLS++;
-    int   old = NVARS;
-    out("while (1) {");
-    TAB++;
-    out("ceu_await(%s, EVT_%s, %d); return; case %d:;", trail(trl), under(evt->tag+1), lbl, lbl);
-    if (pat) {
-        out("if (%s) continue;", pat);
-    }
-    if (id) {
-        if (evt->c == NULL) {
-            error(lin, "event %s has no value", evt->tag);
+    if (T1.tk == T_TAG) {
+        Type* evt = event();
+        char* pat = pattern(evt);
+        int   lbl = NLBLS++;
+        out("while (1) {");
+        TAB++;
+        out("ceu_await(%s, EVT_%s, %d); return; case %d:;", trail(trl), under(evt->tag+1), lbl, lbl);
+        if (pat) {
+            out("if (%s) continue;", pat);
         }
-        Var* v = var_new(id, false, evt->kind==ALIAS ? evt->alias : evt, lin);
-        out("%s = *(%s*)ceu_val;", v->c, evt->c);
+        if (id) {
+            if (evt->c == NULL) {
+                error(lin, "event %s has no value", evt->tag);
+            }
+            Var* v = var_new(id, false, evt->kind==ALIAS ? evt->alias : evt, lin);
+            out("%s = *(%s*)ceu_val;", v->c, evt->c);
+        }
+    } else {
+        if (id) {
+            error(lin, "a timer has no value");
+        }
+        out("while (1) {");
+        TAB++;
+        stmt_await(trl);
     }
     TAB--;
     LOOP_ON = true;
-    int n = block(trl);
+    int n = body(trl);
     LOOP_ON = false;
-    out("}");
     NVARS = old;
-    NEVER = true;
     return n ? n : 1;
+}
+
+// until (c)   while (c)   break
+static void stmt_break (void) {
+    char* s = T0.s;
+    if (BREAK == NULL) {
+        error(T0.lin, "`%s` must be in a loop, and cannot leave a `par`", s);
+    }
+    *BREAK = true;
+    if (!strcmp(s, "break")) {
+        out("break;");
+    } else {
+        Exp e = expr_as(&TBOOL);
+        out(!strcmp(s,"until") ? "if (%s) break;" : "if (!(%s)) break;", e.s);
+    }
 }
 
 // Each branch is a `case`, in its own trail. The first one uses the trail
 // of the `par`, which never resumes.
-static int stmt_par (int trl) {
-    no_loop_on("par");
+//
+// `par :any` and `par :all` rejoin at a label after the branches:
+//  - :all counts the branches that terminated, and the last one proceeds
+//  - :any stops the others; but if a branch terminates while the `par` still
+//    starts them (its variable is true), it is the `par` that proceeds
+//
+// `watching P { ... }` is `par :any { await P } with { ... }`.
+typedef enum { PAR, PAR_ANY, PAR_ALL, WATCHING } Par;
+
+static int stmt_par (int trl, Par par) {
+    no_loop_on(T0.s);
+    int lin = T0.lin;
+    if (par==PAR && T1.tk==T_TAG) {
+        next();
+        if (!strcmp(T0.s, ":any")) {
+            par = PAR_ANY;
+        } else if (!strcmp(T0.s, ":all")) {
+            par = PAR_ALL;
+        } else {
+            error(lin, "expected :any or :all : have %s", T0.s);
+        }
+    }
+    bool  any = (par==PAR_ANY || par==WATCHING);
+    char* v   = NULL;
+    char* end = NULL;
+    if (par != PAR) {
+        v   = var_new(any ? "any" : "all", false, any ? &TBOOL : &TINT, lin)->c;
+        end = strrchr(v,'>') ? strrchr(v,'>')+1 : v;
+        NVARS--;
+    }
+    bool* brk = BREAK;
+    BREAK = NULL;
     Buf up = CODE;
     Buf brs = {0};
     Buf gos = {0};
-    int n = 0;
+    int  n = 0;
+    int  k = 0;             // branches
+    int  nevers = 0;
+    bool more;
     do {
         int lbl = NLBLS++;
+        put(&gos, "%*s", TAB*4, "");
+        if (any && k>0) {
+            put(&gos, "if (%s) ", v);
+        }
         if (TASK) {
-            put(&gos, "%*sceu_go_%s(self, %d);\n", TAB*4, "", TASK->f.id, lbl);
+            put(&gos, "ceu_go_%s(self, %d);\n", TASK->f.id, lbl);
         } else {
-            put(&gos, "%*sceu_go(%d);\n", TAB*4, "", lbl);
+            put(&gos, "ceu_go(%d);\n", lbl);
         }
         CODE = (Buf) {0};
-        n += block(trl + n);
-        put(&brs, "%*scase %d:\n%s%*sreturn;\n", (TAB-1)*4, "", lbl,
-            CODE.s ? CODE.s : "", TAB*4, "");
-    } while (accept("with"));
-    CODE = up;
-    put(&CODE, "%s%*sreturn;\n%s", gos.s, TAB*4, "", brs.s);
-    NEVER = true;
+        if (par==WATCHING && k==0) {
+            TAB++;
+            NEVER = false;
+            n += stmt_await(trl);
+            TAB--;
+            more = true;
+        } else {
+            n += block(trl + n);
+            more = (par != WATCHING) && accept("with");
+        }
+        put(&brs, "%*scase %d:\n%s", (TAB-1)*4, "", lbl, CODE.s ? CODE.s : "");
+        k++;
+        CODE = (Buf) {0};
+        if (par==PAR || NEVER) {
+            nevers++;
+            out("return;");
+        } else if (any) {
+            out("if (%s) { %s = false; return; }", v, v);
+            out("goto %s;", end);
+        } else {
+            out("if (--%s > 0) return;", v);
+            out("goto %s;", end);
+        }
+        put(&brs, "%s", CODE.s);
+    } while (more);
+    BREAK = brk;
+    CODE  = up;
+    NEVER = (par==PAR) || (any ? nevers==k : nevers>0);
+    if (any) {
+        out("%s = true;", v);
+    } else if (par == PAR_ALL) {
+        out("%s = %d;", v, k);
+    }
+    put(&CODE, "%s", gos.s);
+    if (any) {
+        out("if (%s) { %s = false; return; }", v, v);
+        out("goto %s;", end);
+    } else {
+        out("return;");
+    }
+    put(&CODE, "%s", brs.s);
+    if (par != PAR) {
+        put(&CODE, "%*s%s:;\n", (TAB-1)*4, "", end);
+        if (any) {
+            stop(trl, n);
+        }
+    }
     return n;
 }
 
@@ -858,6 +1011,9 @@ static void stmt_dcl (void) {
     Type* t = (T1.tk == T_TAG) ? type() : NULL;
     expect("=");
     Exp e = t ? expr_as(t) : expr(NULL);
+    if (e.type->kind == POOL) {
+        error(lin, "a reference to a pool is not implemented");
+    }
     if (e.type == &TNIL) {
         error(lin, "variable '%s' has no value", id);
     }
@@ -1058,12 +1214,16 @@ static void stmt_task (void) {
     }
     NEVER = false;
     t->trails = block(0);
+    if (!never && !NEVER) {
+        TAB = 3;
+        out("self->trl = CEU_FREE;");
+    }
     t->lbls   = NLBLS;
     if (never && !NEVER) {
         error(lin, "task '%s' terminates : expected type :nil", id);
     }
 
-    put(&STRUCTS, "typedef struct {\n    uint8_t trl;\n%s} Ceu_task_%s;\n", DCLS.s ? DCLS.s : "", id);
+    put(&STRUCTS, "typedef struct {\n    Ceu_Trl trl;\n%s} Ceu_task_%s;\n", DCLS.s ? DCLS.s : "", id);
     put(&BODIES, "static void ceu_go_%s (Ceu_task_%s* self, int lbl) {\n", id, id);
     put(&BODIES, "    switch (lbl) {\n        case %d:\n            ;\n%s    }\n}\n\n", lbl, CODE.s ? CODE.s : "");
     put(&BODIES, "static void ceu_spawn_%s (Ceu_task_%s* self, int trl", id, id);
@@ -1071,35 +1231,86 @@ static void stmt_task (void) {
         put(&BODIES, ", %s %s", f->pars[i]->c, f->ids[i]);
     }
     put(&BODIES, ") {\n    self->trl = trl;\n%s", sets.s ? sets.s : "");
-    put(&BODIES, "    ceu_self(trl, %d, self);\n    ceu_go_%s(self, %d);\n}\n\n", t->trails, id, lbl);
+    put(&BODIES, "    ceu_stop(trl, %d, self);\n    ceu_go_%s(self, %d);\n}\n\n", t->trails, id, lbl);
 
     DCLS = dcls; CODE = code; NVARS = old; TAB = tab; TASK = NULL;
     NEVER = false;
     NTASKS++;
 }
 
-// spawn Bird(0.33, 0.15)       the memory is static, or in the parent task
+// pool birds :Bird[5]      a vector of instances, and their trails
+// pool birds :Bird[]       a list in the heap, and a trail that stands for it
+static int stmt_pool (int trl) {
+    int   lin = T0.lin;
+    char* id  = expect_id();
+    char* tag = expect_tk(T_TAG, "a type");
+    Task* t   = task_get(tag+1);
+    if (t == NULL) {
+        error(lin, "task '%s' is not declared", tag+1);
+    }
+    Type* p = calloc(1, sizeof(Type));
+    *p = (Type) { .tag=cat(tag,"[]"), .kind=POOL, .task=t, .trl=trail(trl) };
+    expect("[");
+    if (T1.tk == T_INT) {
+        next();
+        p->size = atoi(T0.s);
+        if (p->size == 0) {
+            error(lin, "a pool of size 0");
+        }
+    }
+    expect("]");
+    Buf c = {0};
+    put(&c, "%s_%d", id, ++NDCLS);
+    line(&DCLS, lin);
+    put(&DCLS, TASK ? "    " : "static ");
+    if (p->size) {
+        put(&DCLS, "Ceu_task_%s %s[%d];\n", t->f.id, c.s, p->size);
+    } else {
+        HEAP = true;
+        put(&DCLS, "Ceu_Slot* %s;\n", c.s);
+    }
+    char* v = TASK ? cat("self->",c.s) : c.s;
+    var_add(id, v, false, p, lin);
+    if (p->size) {
+        out("for (int i=0; i<%d; i++) %s[i].trl = CEU_FREE;", p->size, v);
+        return p->size * t->trails;
+    } else {
+        out("ceu_pool(%s, &%s);", p->trl, v);
+        return 1;
+    }
+}
+
+// spawn Bird(0.33, 0.15)           the memory is static, or in the parent task
+// spawn @birds Bird(0.33, 0.15)    does nothing if the pool is full
 static int stmt_spawn (int trl) {
-    int lin = T0.lin;
-    if (is("@")) {
-        error(lin, "`spawn` into a pool is not implemented");
+    int   lin  = T0.lin;
+    Type* pool = NULL;
+    char* v    = NULL;
+    if (accept("@")) {
+        char* p = expect_id();
+        Var*  x = var_get(p);
+        if (x==NULL || x->type->kind!=POOL) {
+            error(lin, "pool '%s' is not declared", p);
+        }
+        pool = x->type;
+        v    = x->c;
     }
     char* id = expect_id();
     Task* t  = task_get(id);
     if (t == NULL) {
         error(lin, "task '%s' is not declared", id);
     }
-    Buf c = {0}, b = {0};
-    put(&c, "%s_%d", id, ++NDCLS);
-    line(&DCLS, lin);
-    put(&DCLS, "%sCeu_task_%s %s;\n", TASK ? "    " : "static ", id, c.s);
+    if (pool && pool->task!=t) {
+        error(lin, "expected task '%s' : have '%s'", pool->task->f.id, id);
+    }
+    Buf b = {0};
+    put(&b, "%s", "");
     expect("(");
     int n = 0;
     while (!is(")")) {
-        put(&b, ", ");
         Buf a = {0};
         arg(&a, &t->f, n++);
-        put(&b, "%s", a.s + (n>1 ? 2 : 0));
+        put(&b, ", %s", a.s + (n>1 ? 2 : 0));
         if (!is(")")) {
             expect(",");
         }
@@ -1108,8 +1319,27 @@ static int stmt_spawn (int trl) {
     if (n < t->f.n) {
         error(lin, "too few arguments to '%s'", id);
     }
-    out("ceu_spawn_%s(&%s%s, %s%s);", id, TASK ? "self->" : "", c.s, trail(trl), b.s ? b.s : "");
-    return t->trails;
+    if (pool == NULL) {
+        Buf c = {0};
+        put(&c, "%s_%d", id, ++NDCLS);
+        line(&DCLS, lin);
+        put(&DCLS, "%sCeu_task_%s %s;\n", TASK ? "    " : "static ", id, c.s);
+        out("ceu_spawn_%s(&%s%s, %s%s);", id, TASK ? "self->" : "", c.s, trail(trl), b.s);
+        return t->trails;
+    } else if (pool->size) {
+        out("for (int i=0; i<%d; i++) {", pool->size);
+        out("    if (%s[i].trl == CEU_FREE) {", v);
+        out("        ceu_spawn_%s(&%s[i], %s+i*%d%s);", id, v, pool->trl, t->trails, b.s);
+        out("        break;");
+        out("    }");
+        out("}");
+    } else {
+        out("{");
+        out("    Ceu_Slot* slot = ceu_slot(&%s, sizeof(Ceu_task_%s), %d);", v, id, t->trails);
+        out("    if (slot) ceu_spawn_%s((Ceu_task_%s*)(slot+1), slot->trl%s);", id, id, b.s);
+        out("}");
+    }
+    return 0;
 }
 
 // `C statements`   `:prelude C declarations`
@@ -1127,7 +1357,7 @@ static void stmt_native (void) {
     }
 }
 
-static int stmt (int trl) {
+static int stmt_one (int trl) {
     line(&CODE, T1.lin);
     NEVER = false;
     if (accept("await")) {
@@ -1135,7 +1365,11 @@ static int stmt (int trl) {
     } else if (accept("loop")) {
         return stmt_loop(trl);
     } else if (accept("par")) {
-        return stmt_par(trl);
+        return stmt_par(trl, PAR);
+    } else if (accept("watching")) {
+        return stmt_par(trl, WATCHING);
+    } else if (accept("until") || accept("while") || accept("break")) {
+        stmt_break();
     } else if (accept("val") || accept("var") || accept("pin")) {
         stmt_dcl();
     } else if (accept("set")) {
@@ -1149,8 +1383,14 @@ static int stmt (int trl) {
         stmt_native();
     } else if (accept("task")) {
         stmt_task();
-    } else if (is("pool")) {
-        error(T1.lin, "`%s` is not implemented", T1.s);
+    } else if (accept("pool")) {
+        int n = stmt_pool(trl);
+        HOLD = n;
+        return n;
+    } else if (accept("spawn")) {
+        int n = stmt_spawn(trl);
+        HOLD = n;
+        return n;
     } else if (T1.tk==T_ID && !is("if")) {
         int   lin = T1.lin;
         bool  call;
@@ -1165,7 +1405,48 @@ static int stmt (int trl) {
     return 0;
 }
 
-// The tasks of a block keep their trails up to its end, which aborts them.
+// s where { y = a ; z = b }        declares the names before the statement
+static int stmt (int trl) {
+    struct { char* p; int lin; Tok t0, t1; } old = { P, LIN, T0, T1 }, end;
+    int depth = 0;
+    do {                                // searches for the `where`
+        if (is("{") || is("(") || is("[")) depth++;
+        if (is("}") || is(")") || is("]")) depth--;
+        next();
+    } while (T1.tk!=T_EOF && depth>=0 && !(depth==0 && (T1.nl || is("where") || is("}"))));
+    bool where = (depth==0 && !T1.nl && is("where"));
+    int  v0 = NVARS;
+    if (where) {
+        line(&CODE, T1.lin);
+        next();
+        expect("{");
+        while (!is("}")) {
+            if (!T1.nl && strcmp(T0.s,"{")) {
+                expected("a new line");
+            }
+            T0.s = "val";
+            stmt_dcl();
+        }
+        expect("}");
+    }
+    int v1 = NVARS;
+    end.p = P; end.lin = LIN; end.t0 = T0; end.t1 = T1;
+    P = old.p; LIN = old.lin; T0 = old.t0; T1 = old.t1;
+
+    HOLD = 0;
+    int n = stmt_one(trl);
+    if (where) {
+        if (!is("where")) {
+            expected("where");
+        }
+        P = end.p; LIN = end.lin; T0 = end.t0; T1 = end.t1;
+        memmove(&VARS[v0], &VARS[v1], (NVARS-v1)*sizeof(Var));
+        NVARS -= v1-v0;
+    }
+    return n;
+}
+
+// The tasks of a block keep their trails up to its end, which stops them.
 static int stmts (int trl) {
     int max = 0;
     int cur = trl;
@@ -1173,23 +1454,19 @@ static int stmts (int trl) {
         if (!T1.nl && strcmp(T0.s,"{")) {
             expected("a new line");
         }
-        int n;
-        if (accept("spawn")) {
-            line(&CODE, T0.lin);
-            NEVER = false;
-            n = stmt_spawn(cur);
-            cur += n;
-            n = 0;
-        } else {
-            n = stmt(cur);
-        }
+        HOLD = 0;
+        int n = stmt(cur);
+        int hold = HOLD;
+        HOLD = 0;
         if (cur-trl+n > max) {
             max = cur-trl+n;
         }
+        cur += hold;
     }
     if (cur>trl && !NEVER) {
-        out("ceu_self(%s, %d, %s);", trail(trl), cur-trl, TASK ? "self" : "NULL");
+        stop(trl, cur-trl);
     }
+    HELD = (cur > trl);
     return max;
 }
 
@@ -1287,6 +1564,13 @@ int main (int argc, char** argv) {
 
     if (CLOCK) {
         printf("#define CEU_CLOCK\n");
+    }
+    if (TRAILS > 254) {
+        fprintf(stderr, "ceu : too many trails\n");
+        return 1;
+    }
+    if (HEAP) {
+        printf("#define CEU_HEAP\n");
     }
     if (NTASKS > 0) {
         printf("#define CEU_TASKS\n");

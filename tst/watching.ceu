@@ -1,0 +1,33 @@
+;;>  300 int 1
+;;>  300 int 7
+;;>  600 int 1
+;;>  600 int 100
+;;>  900 int 1
+;;> 1200 int 200
+;;> 1200 int 5
+;;> 1200 int 300
+task T () -> :never {
+    loop on :tick {
+        tst.int(1)
+    }
+}
+watching :key &[n=2] {
+    spawn T()
+    par {
+        await :key
+        tst.int(7)
+        await :never
+    } with {
+        await 2s
+    }
+}
+tst.int(100)
+watching 600ms {
+    spawn T()
+    await :never
+}
+tst.int(200)
+watching :key {
+    tst.int(5)
+}
+tst.int(300)

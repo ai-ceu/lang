@@ -1,0 +1,56 @@
+;; as in pool.ceu, with no limit
+;;>    0 int 1
+;;>    0 int 2
+;;>    0 int 3
+;;>  300 int 10
+;;>  300 int 20
+;;>  300 int 30
+;;>  600 int -1
+;;>  600 int 20
+;;>  600 int 30
+;;>  900 int -2
+;;>  900 int 30
+;;> 1200 int 9
+;;> 1200 int -3
+;;> 1200 int 90
+;;> 1500 str again
+;;> 1500 int 1
+;;> 1500 int 2
+;;> 1500 int 3
+;;> 1500 int 10
+;;> 1500 int 20
+;;> 1500 int 30
+;;> 1800 int 10
+;;> 1800 int 20
+;;> 1800 int 30
+;;> 2100 int -1
+;;> 2100 int 20
+;;> 2100 int 30
+task T (v :int, dt :int) -> :nil {
+    tst.int(v)
+    par :any {
+        await dt
+        tst.int(0-v)
+    } with {
+        loop on :tick {
+            tst.int(v*10)
+        }
+    }
+}
+task Out () -> :never {
+    pool ts :T[]
+    loop i in (1, 4) {
+        spawn @ts T(i, i*400ms)
+    }
+    loop on 1s {
+        spawn @ts T(9, 5s)
+    }
+}
+loop {
+    watching 1500ms {
+        pool os :Out[]
+        spawn @os Out()
+        await :never
+    }
+    tst.str("again")
+}

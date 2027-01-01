@@ -1,0 +1,47 @@
+;; the third finds the pool full, and the fourth a slot that is free again
+;;>    0 int 1
+;;>    0 int 2
+;;>  300 int 10
+;;>  300 int 20
+;;>  600 int -1
+;;>  600 int 4
+;;>  600 int 40
+;;>  600 int 20
+;;>  900 int 40
+;;>  900 int 20
+;;> 1200 str again
+;;> 1200 int 1
+;;> 1200 int 2
+;;> 1200 int 10
+;;> 1200 int 20
+;;> 1500 int 10
+;;> 1500 int 20
+;;> 1800 int -1
+;;> 1800 int 4
+;;> 1800 int 40
+;;> 1800 int 20
+;;> 2100 int 40
+;;> 2100 int 20
+task T (v :int, dt :int) -> :nil {
+    tst.int(v)
+    par :any {
+        await dt
+        tst.int(0-v)
+    } with {
+        loop on :tick {
+            tst.int(v*10)
+        }
+    }
+}
+loop {
+    watching 1100ms {
+        pool ts :T[2]
+        spawn @ts T(1, 500ms)
+        spawn @ts T(2, 5s)
+        spawn @ts T(3, 5s)
+        await 600ms
+        spawn @ts T(4, 5s)
+        await :never
+    }
+    tst.str("again")
+}

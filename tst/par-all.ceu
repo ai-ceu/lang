@@ -1,0 +1,21 @@
+;;>    0 int 1
+;;>    0 int 2
+;;>    0 int 3
+;;>  600 int 4
+;;>  900 int 5
+;;>  900 int 6
+par :all {
+    tst.int(1)
+} with {
+    tst.int(2)
+}
+tst.int(3)
+par :all {
+    await 900ms
+    tst.int(5)
+} with {
+    await 600ms
+    tst.int(4)
+} with {
+}
+tst.int(6)

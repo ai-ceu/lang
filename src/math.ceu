@@ -6,3 +6,11 @@ val math.pi = `:float M_PI`
 
 func math.sin (x :float) -> :float { `sin($x)` }
 func math.cos (x :float) -> :float { `cos($x)` }
+
+`:prelude
+#include <stdlib.h>
+#include <time.h>
+`
+
+func math.randomseed () -> :nil { `srand(time(NULL))` }
+func math.random () -> :float { `rand() / (RAND_MAX + 1.0)` }     ;; [0,1)
