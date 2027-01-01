@@ -404,6 +404,9 @@ required, and are to be reviewed when an example discusses them.
 | 84 | Value of a function  | `return e`, or the last expression of the body, also inside `if` and `ifs`; a function does not await | Atmos | provisional |
 | 85 | Value of a task      | `await T(...)` starts a task and gives its value, `-> :int`; only as a statement, or as the whole value of a `val`, `set`, or `return`; `val e = await :key` gives the event | Atmos and Céu | provisional |
 | 86 | Conversion of numbers | implicit only when the value always fits (`u8` to `int`) or from an integer to a float (31); a literal adapts to the other type, and must fit; an operation between small integers keeps the type and wraps around | new (as Zig) | provisional |
+| 87 | Owner of the main loop | the runtime, not the environment, which gives `sleep`, `step`, and `finalize` as C functions of fixed names, with no table, so that they cost nothing on a board | Atmos (`sleep`, `step`, `finalize` of `env.atm`), new (fixed names) | decided |
+| 88 | Inputs that generate events | by the existence of tags: `await :pin.2` is one event per pin, and the compiler tells the environment which events are awaited, so that it only reads (or takes interrupts of) those; `await :pin &[n=2]` remains, for a pin chosen at run time, and only then the environment watches all input pins | Céu (`input PIN_02`), Atmos (one event and a pattern) | decided |
+| 89 | Output with a tag    | a call with the pin as a tag, `arduino.digital.write(:pin.13, v)`, not an output event (7), so that the environment knows the output pins at compile time | Atmos (call), Céu (static `OUT_13`) | decided |
 
 # Open
 
@@ -437,18 +440,6 @@ required, and are to be reviewed when an example discusses them.
 7. **Value of a `watching`** (66, discarded in birds 06). In Atmos, it is a
    boolean plus the values of the block or of the pattern, which depends on
    how Ceu is to have multiple values.
-8. **Which inputs generate events** (43, 45, 46; `env-arduino`). An
-   environment should not generate an event that no one awaits, and a pin is
-   a number chosen at run time (`arduino.pin.mode(pin, :input)`,
-   `await :pin &[n=2]`), so the compiler does not know the pins in use. What
-   the design has today: one event type for any pin (45), a filter by a
-   pattern (46), and an explicit mode (43). Nothing yet says which pins are
-   watched.
-    - A. the mode decides, at run time: `arduino.pin.mode(n, :input)` makes
-      the pin generate events (new, follows 43)
-    - B. the compiler collects the constant patterns of the program,
-      `&[n=2]`, and a pin that is not constant is an error or watches all
-      (new)
-    - C. a static declaration of each input (Céu, `input on/off PIN_02`)
+8. **Which inputs generate events**: resolved by 88.
 9. **Division of integers**. For now, `7 / 2` is `3`, as in C and Céu. In
    Atmos, `/` is always a float (`3.5`), and `//` is the integer division.
