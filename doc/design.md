@@ -162,6 +162,34 @@ Céu program, with the `par` of 22 and the calls and timers of example 3.
 
 [blink-02]: https://github.com/ai-ceu/env-arduino/blob/main/exs/blink/blink-02.ceu
 
+# Example 5: button 01
+
+[`exs/button/button-01.ceu`][button-01] in `ai-ceu/env-arduino`, from the Céu
+program of [`ceu-lang/ceu-arduino`][ceu-arduino]: a LED follows a button.
+
+```
+arduino.pin.mode(2,  :input)
+arduino.pin.mode(13, :output)
+
+arduino.digital.write(13, arduino.digital.read(2))
+
+loop e on :pin &[n=2] {
+    arduino.digital.write(13, e.v)
+}
+```
+
+The initial read is a call (as 39), and the loop is the one of 18.
+
+[button-01]: https://github.com/ai-ceu/env-arduino/blob/main/exs/button/button-01.ceu
+
+## Decisions
+
+| #  | Subject              | Decision                                                                 | Source                                   | Status      |
+|----|----------------------|--------------------------------------------------------------------------|------------------------------------------|-------------|
+| 45 | Input event          | one event type for any pin, with the value in it, `data :pin = [n :int, v :bool]`, not one event with no value per interrupt (`await INT0`, then a read) | dceu (`data`, follows 20), Atmos (events carry values) | decided |
+| 46 | Filter of an event   | a pattern in the `await` or `loop on`, `await :pin &[n=2]`, not a condition after it (`await X until cond`) | Atmos (pattern), not Céu (`until`) | decided |
+| 47 | `&` in a pattern     | written, `&[n=2]`, as a constant record (26)                             | Atmos (idioms: the pattern is a constant table) | provisional (see Open 5) |
+
 # Open
 
 1. **Optional arguments** (`pico.open &[title=..., dim=...]`, where fields may
@@ -181,3 +209,7 @@ Céu program, with the `par` of 22 and the calls and timers of example 3.
    the modes `'!'` and `'%'`.
 4. **Public fields of a task** (not used in birds 01): they need types, and
    `pub` may be renamed to `this`.
+5. **Is `&` needed?** (26, 47). In Atmos, `&[...]` avoids a table in the heap
+   at each evaluation. In Ceu, a temporary record is on the stack (23) and a
+   pattern becomes a comparison of fields, so that `[n=2]` and `&[n=2]` cost
+   the same. The `&` may be unnecessary in a pattern, or in the language.
