@@ -407,6 +407,7 @@ required, and are to be reviewed when an example discusses them.
 | 87 | Owner of the main loop | the runtime, not the environment, which gives `sleep`, `step`, and `finalize` as C functions of fixed names, with no table, so that they cost nothing on a board | Atmos (`sleep`, `step`, `finalize` of `env.atm`), new (fixed names) | decided |
 | 88 | Inputs that generate events | by the existence of tags: `await :pin.2` is one event per pin, and the compiler tells the environment which events are awaited, so that it only reads (or takes interrupts of) those; `await :pin &[n=2]` remains, for a pin chosen at run time, and only then the environment watches all input pins | Céu (`input PIN_02`), Atmos (one event and a pattern) | decided |
 | 89 | Output with a tag    | a call with the pin as a tag, `arduino.digital.write(:pin.13, v)`, not an output event (7), so that the environment knows the output pins at compile time | Atmos (call), Céu (static `OUT_13`) | decided |
+| 90 | Choice of an environment | `ceu --env=dir prog.ceu`: the directory has `env.ceu`, compiled before the program, and `env.cfg`, which says what the build needs; the compiler calls the C compiler | Atmos (`--env`, `env.atm`, `env.cfg`) | decided |
 
 # Open
 
