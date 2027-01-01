@@ -261,6 +261,42 @@ The pool has no limit here, and birds 04 introduces one.
 | 58 | Check of `nil`       | an option of the build: with checks, an access to `nil` is reported in any target; with no checks, it costs nothing, and is undefined in a microcontroller, where address 0 does not fault. The default is with no checks | Atmos (`pin=:unchecked`) | decided |
 | 59 | Numeric loop         | `loop i in (1, 6) { ... }`, with the end excluded (1 to 5)              | Atmos                                    | decided     |
 
+# Example 8: birds 04
+
+[`exs/birds/birds-04.ceu`][birds-04], which differs from birds 03 in its pool,
+now with a limit, and in its end:
+
+```
+task Bird (y :float, speed :float) -> :never {
+    ...
+}
+
+pool birds :Bird[5]
+
+math.randomseed()
+loop on 500ms {
+    spawn @birds Bird(y,s) where {
+        y = math.random()
+        s = 0.15 + math.random()/10
+    }
+}
+```
+
+From Atmos, the declaration of the pool changes (`pin birds = tasks(5)`), and
+its position: in Atmos it comes before the task.
+A `Bird` never terminates, so from the sixth `spawn` on, the pool is full and
+nothing happens (56), with fixed memory for 5 tasks (53).
+
+[birds-04]: https://github.com/ai-ceu/env-pico/blob/main/exs/birds/birds-04.ceu
+
+## Decisions
+
+| #  | Subject              | Decision                                                                 | Source                                   | Status      |
+|----|----------------------|--------------------------------------------------------------------------|------------------------------------------|-------------|
+| 60 | Declaration before use | also for a `task` and a `data`: `pool birds :Bird[5]` comes after `task Bird`, since it needs the size of the task, which only its body gives (a prototype with no body would not be enough) | Atmos and Céu | decided |
+| 61 | Timer in an event loop | `loop on 500ms { ... }` (follows 18 and 41)                            | Atmos (Céu has `every 500ms`)            | decided     |
+| 62 | `where`              | kept: `e where { x = ... }` declares local names after the expression that uses them | Atmos | decided |
+
 # Open
 
 1. **Optional arguments** (`pico.open &[title=..., dim=...]`, where fields may
