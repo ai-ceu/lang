@@ -171,14 +171,15 @@ program of [`ceu-lang/ceu-arduino`][ceu-arduino]: a LED follows a button.
 arduino.pin.mode(2,  :input)
 arduino.pin.mode(13, :output)
 
-arduino.digital.write(13, arduino.digital.read(2))
+arduino.digital.write(13) <-- arduino.digital.read(2)
 
 loop e on :pin &[n=2] {
     arduino.digital.write(13, e.v)
 }
 ```
 
-The initial read is a call (as 39), and the loop is the one of 18.
+The initial read is a call (as 39), piped into the write (48), and the loop
+is the one of 18.
 
 [button-01]: https://github.com/ai-ceu/env-arduino/blob/main/exs/button/button-01.ceu
 
@@ -189,6 +190,7 @@ The initial read is a call (as 39), and the loop is the one of 18.
 | 45 | Input event          | one event type for any pin, with the value in it, `data :pin = [n :int, v :bool]`, not one event with no value per interrupt (`await INT0`, then a read) | dceu (`data`, follows 20), Atmos (events carry values) | decided |
 | 46 | Filter of an event   | a pattern in the `await` or `loop on`, `await :pin &[n=2]`, not a condition after it (`await X until cond`) | Atmos (pattern), not Céu (`until`) | decided |
 | 47 | `&` in a pattern     | written, `&[n=2]`, as a constant record (26)                             | Atmos (idioms: the pattern is a constant table) | provisional (see Open 5) |
+| 48 | Pipe into a call     | `f(a) <-- g(b)` is `f(a, g(b))`: a pipe into a call inserts the argument as the last one (`<-`, `<--`); extends 11 | Atmos | decided |
 
 # Open
 
