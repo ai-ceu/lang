@@ -297,6 +297,39 @@ nothing happens (56), with fixed memory for 5 tasks (53).
 | 61 | Timer in an event loop | `loop on 500ms { ... }` (follows 18 and 41)                            | Atmos (Céu has `every 500ms`)            | decided     |
 | 62 | `where`              | kept: `e where { x = ... }` declares local names after the expression that uses them | Atmos | decided |
 
+# Example 9: birds 05
+
+[`exs/birds/birds-05.ceu`][birds-05], which differs from birds 04 in the task,
+which now terminates when the bird leaves the screen:
+
+```
+task Bird (y :float, speed :float) -> :nil {
+    ...
+    par :any {
+        loop us on :clock {
+            ...
+            until (xx > 1)
+        }
+    } with {
+        loop on :draw { ... }
+    }
+}
+```
+
+From Atmos, only the header of the task changes.
+When a `Bird` terminates, its slot in `pool birds :Bird[5]` is free again,
+and the next `spawn` creates a new one.
+
+[birds-05]: https://github.com/ai-ceu/env-pico/blob/main/exs/birds/birds-05.ceu
+
+## Decisions
+
+| #  | Subject              | Decision                                                                 | Source                                   | Status      |
+|----|----------------------|--------------------------------------------------------------------------|------------------------------------------|-------------|
+| 63 | Parallel that rejoins | `par :any { ... } with { ... }` terminates with its first branch and aborts the others; `par :all` awaits all of them; a plain `par` never rejoins (22) | Atmos (Céu has `par/or`, `par/and`) | decided |
+| 64 | Leaving a loop       | `until (c)` in the body, and also `while` and `break`                    | Atmos (Céu has only `break`)             | decided     |
+| 65 | Task that terminates | its return type is written `-> :nil` when it gives no value (27), and the value of its body is discarded; its slot in a pool is free again | Céu (`-> none`) | decided |
+
 # Open
 
 1. **Optional arguments** (`pico.open &[title=..., dim=...]`, where fields may
