@@ -28,11 +28,15 @@ copy of the Atmos program.
 
 ## Result
 
-Only two lines of the Atmos program change:
+Only three lines of the Atmos program change:
 
 ```
-task Bird (y :real, speed :real) {
+task Bird (y :float, speed :float) -> :never {
     var xx  = 0.0
+    ...
+}
+...
+await :never
 ```
 
 The rest reads the same, and differs in what the compiler checks and in how
@@ -54,8 +58,8 @@ memory is allocated.
 | 10 | Escape of a `pin`    | a compile error, not a runtime error                                     | Céu (scope rule of aliases)              | decided     |
 | 11 | Call with a pipe     | `f <- [...]`                                                             | Atmos                                    | decided     |
 | 12 | Task declaration     | `task T (...) { ... }`                                                   | Atmos                                    | decided     |
-| 13 | Type annotation      | after the name: `y :real`                                                | dceu (position), Céu (type names)        | decided     |
-| 14 | Types are tags       | `y :real`, `pos :Pos`; the tag of an event is also the type of its value | dceu (`data :Pos`, `val pos :Pos`)       | provisional |
+| 13 | Type annotation      | after the name: `y :float`                                               | dceu (position)                          | decided     |
+| 14 | Types are tags       | `y :float`, `pos :Pos`; the tag of an event is also the type of its value | dceu (`data :Pos`, `val pos :Pos`)       | provisional |
 | 15 | Types of locals      | inferred from the initial value, annotation optional: `var xx = 0.0`     | Atmos (notation), new (inference)        | decided     |
 | 16 | Inference            | bidirectional: types go up from the leaves, and an expected type goes down where one exists (as the argument of a call); no unification | new (as Swift, Kotlin, TypeScript) | decided |
 | 17 | References           | `var img = dn` may be reassigned; the target must outlive the variable, checked at compile time | Atmos, new (static check) | decided |
@@ -67,6 +71,12 @@ memory is allocated.
 | 23 | Temporary records    | on the stack, copied, with no allocation and no reference counting       | Céu (`data` is copied)                   | goal        |
 | 24 | Memory of a `spawn`  | reserved in the block of the `spawn`, with a size known at compile time  | Céu                                      | decided     |
 | 25 | `spawn` in a `loop`  | requires a pool: with a limit, fixed memory; with no limit, the heap     | Céu (`pool[10]`, `pool[]`)               | decided     |
+| 26 | Constant `&[...]`    | a static region: one `static const` object in the generated C, with no runtime flag; its fields are compile-time constants; immutability is part of the type (a read-only parameter); it may go anywhere, with no escape check | Atmos (notation), new (static) | decided |
+| 27 | Return type of a task | always written: `-> :int`, `-> :nil`, or `-> :never`                    | Céu (`-> int`, `-> none`, `-> NEVER`)    | decided     |
+| 28 | `:never`             | the type with no values, one tag for both uses: a task that never terminates (`-> :never`) and an await that never awakes (`await :never`, which has type `:never`) | Céu (`NEVER`, `FOREVER`), new (one tag; as `never` in TypeScript, `!` in Rust) | decided |
+| 29 | Numeric types        | `int`, `uint`, `float`, `i8`..`i64`, `u8`..`u64`, `f32`, `f64`, `isize`, `usize` | new (as Odin, and `float` as Nim); Céu has `int`, `real`, `s32`, `r64` | decided |
+| 30 | Size of `int`, `float` | the default of the build: 64 bits, which a build may set to 32        | Atmos (`atm=[integer=32, float=32]`)     | decided     |
+| 31 | `float * int`        | implicit promotion from `int` to `float`, never the opposite; a literal adapts to the expected type | Atmos and Céu (as C) | decided |
 
 ## Open
 
@@ -77,13 +87,13 @@ memory is allocated.
     - B. nominal record with `opt` fields, tested by the receiver (Céu,
       `var? int`)
     - C. dynamic hash table, checked at run time (Atmos)
-2. **Await forever** (`await false` in the example).
-    - A. `await false` (Atmos): a literal, so it remains checkable at compile
-      time, and a `bool` expression keeps the dynamic case
-    - B. `await FOREVER` (Céu)
-    - C. `await :forever` (new): a tag, a type that nobody emits, which fits
-      the match of events by tags
+2. **Reference to a task of an inner block** (`set :out` of Atmos, not used
+   in birds 01). It is not possible as in Atmos, where the reference remains
+   valid after the block ends (a void task), since the memory of a task is
+   now in its block. Céu has an equivalent: `var&? T t = spawn T()`, an
+   optional reference that is unset when the task terminates, and that must
+   be tested before each use.
 3. **Records of a fixed type** (8): how a type is declared, and the meaning of
-   `&` and of the modes `'!'` and `'%'`.
+   the modes `'!'` and `'%'`.
 4. **Public fields of a task** (not used in birds 01): they need types, and
    `pub` may be renamed to `this`.
