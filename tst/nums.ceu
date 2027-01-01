@@ -1,0 +1,28 @@
+;;>    0 int 44
+;;>    0 int 200
+;;>    0 int 1
+;;>    0 int -56
+;;>    0 float 1.5
+;;>    0 float 0.5
+;;>    0 int 65535
+;;>    0 int -128
+;;>    0 int 7
+val a :u8 = 200
+val b :u8 = 100
+val c = a + b
+tst.int(c)
+tst.int(a)
+tst.int(if a == 200 => 1 => 0)
+val d :i8 = `:i8 (int8_t)$a`
+tst.int(d)
+val f :f32 = 1.5
+tst.float(f)
+tst.float(f - 1)
+var u :u16 = 0
+set u -= 1
+tst.int(u)
+val m :i8 = -128
+tst.int(m)
+val z :i64 = 7
+val w :f64 = z
+tst.int(`:int (long)$w`)

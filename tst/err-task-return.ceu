@@ -1,0 +1,4 @@
+;;! line 3 : expected type :int : have :bool
+task T () -> :int {
+    return true
+}

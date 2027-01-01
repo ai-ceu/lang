@@ -1,0 +1,2 @@
+;;! line 2 : `return` must be in a function or in a task
+return

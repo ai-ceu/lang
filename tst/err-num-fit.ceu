@@ -1,0 +1,2 @@
+;;! line 2 : 300 does not fit in :u8
+val x :u8 = 300

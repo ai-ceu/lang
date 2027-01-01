@@ -1,0 +1,3 @@
+;;! line 3 : expected type :u8 : have :int
+val x = 1
+val y :u8 = x

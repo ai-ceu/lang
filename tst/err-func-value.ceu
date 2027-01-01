@@ -1,0 +1,4 @@
+;;! line 2 : function 'f' terminates with no value : expected type :int
+func f (x :int) -> :int {
+    if x > 0 => 1
+}

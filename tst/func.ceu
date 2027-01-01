@@ -1,0 +1,66 @@
+;;>    0 int 14
+;;>    0 int 120
+;;>    0 int 1
+;;>    0 int 0
+;;>    0 int -1
+;;>    0 int 15
+;;>    0 float 2.5
+;;>    0 int 4
+;;>    0 pos ! 4 6
+;;>    0 int 42
+;;>    0 int 12
+var calls = 0
+func twice (n :int) -> :int {
+    set calls += 1
+    2 * n
+}
+func fact (n :int) -> :int {
+    if n <= 1 => 1 => n * fact(n-1)
+}
+func sign (n :int) -> :int {
+    ifs {
+        n > 0 => 1
+        n < 0 => {
+            val m = 0
+            m - 1
+        }
+        else => 0
+    }
+}
+func sum (a :int, b :int) -> :int {
+    var s = 0
+    loop i in (a, b) {
+        set s += i
+        if s > 1000 {
+            return 1000
+        }
+    }
+    return s
+}
+func half (n :int) -> :float {
+    if n == 0 { return 0 }
+    n / 2.0
+}
+func show (p :Pos) -> :nil {
+    if p.x < 0 {
+        return
+    }
+    tst.pos(p)
+}
+func add (p :Pos, q :Pos) -> :Pos {
+    [p.mode, x=p.x+q.x, y=p.y+q.y]
+}
+func lib.answer () -> :int { a * 2 where { a = 21 } }
+tst.int(twice(7))
+tst.int(fact(5))
+tst.int(sign(9))
+tst.int(sign(0))
+tst.int(sign(-9))
+tst.int(sum(1, 6))
+tst.float(half(5))
+tst.int(twice(1) + twice(1))
+set calls = calls * 4
+show(['!', x=0-1, y=0])
+show(add(['!', x=1, y=2], ['!', x=3, y=4]))
+tst.int(lib.answer())
+tst.int(calls)

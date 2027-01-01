@@ -1,0 +1,13 @@
+;;>  300 int 1
+;;>  600 int 300000
+;;>  900 int 3
+;;>  900 int 300000
+var t = 0
+val e = await :key
+tst.int(e.n)
+set t = await :tick
+tst.int(t)
+await 300ms
+tst.int(3)
+set t += await :tick
+tst.int(t - 300000)

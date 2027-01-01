@@ -1,0 +1,4 @@
+;;! line 3 : unexpected `await` inside `func`
+func f () -> :nil {
+    await 1s
+}

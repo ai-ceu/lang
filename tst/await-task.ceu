@@ -1,0 +1,73 @@
+;; the value of a task, also if it terminates at once, and from inside a `par`
+;;>    0 int 10
+;;>    0 str wait
+;;>  300 int 6
+;;>  600 str b
+;;>  600 int 7
+;;>  600 int 1
+;;>  900 int 2
+;;>  900 int 100
+;;> 1200 int 3
+;;> 1500 str end
+task Now (v :int) -> :int {
+    v * 2
+}
+task Key (v :int) -> :int {
+    val e = await :key
+    e.n + v
+}
+task Par (v :int) -> :int {
+    par {
+        await 1s
+        return 0
+    } with {
+        loop {
+            par {
+                await :never
+            } with {
+                await 200ms
+                tst.str("b")
+                return v
+            }
+        }
+    }
+}
+task First () -> :int {
+    par {
+        return 1
+    } with {
+        tst.str("never")
+    }
+}
+task Tick () -> :nil {
+    await :tick
+}
+task Nest (v :int) -> :int {
+    val a = await First()
+    tst.int(a)
+    await Tick()
+    spawn Tick()
+    await Tick()
+    tst.int(a + 1)
+    return await Now(v)
+}
+tst.int(await_now) where { await_now = await Now(5) }
+tst.str("wait")
+var x = await Key(5)
+tst.int(x)
+set x = await Par(7)
+tst.int(x)
+par :any {
+    set x = await Nest(50)
+    tst.int(x)
+    await :never
+} with {
+    watching 1s {
+        await Key(0)
+        await Key(0)
+        await Key(0)
+        tst.int(3)
+        await :never
+    }
+}
+tst.str("end")

@@ -400,6 +400,10 @@ required, and are to be reviewed when an example discusses them.
 | 80 | Order in a pool      | an instance takes the first free slot, and events traverse the slots in order, so a new task may react before an older one; the tasks of a pool in the heap react after all others | Céu (slots) | provisional |
 | 81 | `break` and `par`    | `until`, `while`, and `break` may leave a `par` or a `watching` inside the loop, which aborts all of its branches | Atmos and Céu | decided |
 | 82 | `if` as a statement  | `if c { ... } else { ... }`, with a `bool` condition; no `else if`, as in Atmos, which has `ifs` for it (not implemented) | Atmos, new (check) | provisional |
+| 83 | `ifs`                | `ifs { c => ... ; else => ... }`; as an expression, `else` is required    | Atmos                                    | provisional |
+| 84 | Value of a function  | `return e`, or the last expression of the body, also inside `if` and `ifs`; a function does not await | Atmos | provisional |
+| 85 | Value of a task      | `await T(...)` starts a task and gives its value, `-> :int`; only as a statement, or as the whole value of a `val`, `set`, or `return`; `val e = await :key` gives the event | Atmos and Céu | provisional |
+| 86 | Conversion of numbers | implicit only when the value always fits (`u8` to `int`) or from an integer to a float (31); a literal adapts to the other type, and must fit; an operation between small integers keeps the type and wraps around | new (as Zig) | provisional |
 
 # Open
 
@@ -446,3 +450,5 @@ required, and are to be reviewed when an example discusses them.
       `&[n=2]`, and a pin that is not constant is an error or watches all
       (new)
     - C. a static declaration of each input (Céu, `input on/off PIN_02`)
+9. **Division of integers**. For now, `7 / 2` is `3`, as in C and Céu. In
+   Atmos, `/` is always a float (`3.5`), and `//` is the integer division.

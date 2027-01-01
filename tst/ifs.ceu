@@ -1,0 +1,43 @@
+;;>    0 int 0
+;;>    0 int 10
+;;>    0 int 2
+;;>    0 int 30
+;;>    0 int 30
+;;>    0 int 1
+;;>  600 int 9
+;;>  600 str else
+loop i in (0, 4) {
+    ifs {
+        i == 0 => tst.int(0)
+        i == 1 => {
+            tst.int(10)
+        }
+        i == 2 => tst.int(if true => 2 => 3)
+        else => {
+            val x = 30
+            tst.int(x)
+        }
+    }
+    until i == 9
+}
+loop i in (0, 5) {
+    if i == 3 => break => while true
+    if i == 2 => tst.int(30)
+}
+val x = 7
+val y = ifs {
+    x < 5 => 0
+    x < 10 => 1
+    else  => 2
+}
+tst.int(y)
+ifs {
+    x == 7 => await 500ms
+    x == 8 => await 1s
+}
+ifs { x == 7 => tst.int(9) }
+await :key
+ifs {
+    x == 0 => tst.int(0)
+    else   => tst.str("else")
+}

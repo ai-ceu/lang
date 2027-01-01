@@ -18,18 +18,18 @@ An environment provides the events and the functions, in a file `env.ceu`:
 
 What is implemented:
 
-- `task T (...) -> :nil` or `-> :never`, and `spawn T(...)`
+- `task T (...) -> :int`, `spawn T(...)`, and `val x = await T(...)`
 - `pool ts :T[5]` (fixed memory), `pool ts :T[]` (heap), and `spawn @ts T(...)`
 - `par`, `par :any`, `par :all`, `watching :evt { ... }`
 - `loop`, `loop v on :evt &[...]`, `loop on 1s`, `loop i in (1, 6)`
 - `until`, `while`, `break`, also from inside a `par`
-- `if c { ... } else { ... }`
+- `if c { ... } else { ... }`, `ifs { c => ... ; else => ... }`
 - `s where { x = ... }` after a statement
 - `await 1s`, `await :evt &[...]`, `await :never`
 - `val`, `var`, `pin` (only in the outermost block), `set`
 - expressions, with the precedences and the arithmetic of C; `if c => a => b`
-- types `:int`, `:float`, `:bool`, `:bytes`, and the ones of `data`
-- `data` and `func`, the latter only with a native body, and native literals
+- types `:int`, `:uint`, `:i8` to `:u64`, `:float`, `:f32`, `:f64`, `:bool`, `:bytes`, and the ones of `data`
+- `data`, native literals, and `func`, with a body in Ceu or native
 - calls, pipes `<-` and `<--`, and records where a type is expected
 - `import math`
 

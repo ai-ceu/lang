@@ -3,12 +3,14 @@
 //  - CEU_CLOCK:  only if the program awaits time (`await 1s`)
 //  - CEU_TASKS:  only if the program has tasks
 //  - CEU_HEAP:   only if it has a pool with no limit
+//  - CEU_AWAIT_TASK: only if it awaits a task (`await T()`)
 
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
 
 // Events: the ones of the environment start at EVT_ENV.
-enum { EVT_NONE, EVT_AWAKE, EVT_TIMER, EVT_POOL, EVT_ENV };
+enum { EVT_NONE, EVT_AWAKE, EVT_TIMER, EVT_POOL, EVT_TASK, EVT_ENV };
 
 typedef struct {
     uint8_t evt;    // event it awaits
@@ -136,6 +138,18 @@ static void ceu_await (int trl, int evt, int lbl) {
     ceu_trails[trl].evt = evt;
     ceu_trails[trl].lbl = lbl;
 }
+
+// A task terminated: awakes who awaits it, in the trail after the ones of the
+// task. Another task may have that trail: who awaits tests its own.
+#ifdef CEU_AWAIT_TASK
+static void ceu_end (int trl) {
+    if (trl<ceu_trails_n && ceu_trails[trl].evt==EVT_TASK) {
+        ceu_trails[trl].evt = EVT_AWAKE;
+    }
+}
+#else
+#define ceu_end(trl)
+#endif
 
 // Runs the trails that were marked to awake, in order.
 static void ceu_run (void) {

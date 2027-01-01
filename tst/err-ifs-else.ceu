@@ -1,0 +1,4 @@
+;;! line 4 : expected else : have }
+val x = ifs {
+    true => 1
+}
