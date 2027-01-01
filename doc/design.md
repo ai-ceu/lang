@@ -109,6 +109,39 @@ The event value is discarded, and a `loop` with no `break` has type `:never`.
 | 37 | Tags as integers     | the internal tag is global and never exposed; the external value of an enumeration is declared, `data :Dir.Right as 1`, and is the result of a conversion to `int` | Céu (`as`) | decided |
 | 38 | Case of tags         | free; by convention only, records with fields are capitalized (`:Pos`), and events and primitives are not (`:mouse.button.dn`, `:int`) | Atmos | decided |
 
+# Example 3: blink 01
+
+[`exs/blink/blink-01.ceu`][blink-01] in `ai-ceu/env-arduino`, which started as
+a copy of the Céu program of [`ceu-lang/ceu-arduino`][ceu-arduino]:
+
+```
+arduino.pin.mode(13, :output)
+
+loop {
+    arduino.digital.write(13, true)
+    await 1s
+    arduino.digital.write(13, false)
+    await 1s
+}
+```
+
+The environment `arduino` is available with no `import`, as `pico` in
+example 1.
+
+[blink-01]:    https://github.com/ai-ceu/env-arduino/blob/main/exs/blink/blink-01.ceu
+[ceu-arduino]: https://github.com/ceu-lang/ceu-arduino
+
+## Decisions
+
+| #  | Subject              | Decision                                                                 | Source                                   | Status      |
+|----|----------------------|--------------------------------------------------------------------------|------------------------------------------|-------------|
+| 39 | Output               | a call, with no declaration, `arduino.digital.write(13, true)`, not `output` and `emit` (follows 7) | Atmos (call), Arduino (name) | decided |
+| 40 | Alias of a module    | `val digital = arduino.digital`: a module is known at compile time, and the `val` only gives it another name, with no cost at run time | Atmos (notation), new (static) | decided |
+| 41 | Timer                | `await 1s`; a clock literal is an `int` in microseconds (`1s` is `1000000`) | Atmos and Céu (notation), Atmos (type) | decided |
+| 42 | Numbers in an environment | an environment may require the options of 30: `env-arduino` sets `integer=32` for all its programs, and a program that asks for another value is an error | Atmos (`atm` in `env.cfg`) | decided |
+| 43 | Mode of a pin        | explicit, once: `arduino.pin.mode(13, :output)`                          | Arduino (`pinMode`)                      | decided     |
+| 44 | Level of a pin       | a `bool`, `true` or `false`, not `:high` and `:low`, nor `1` and `0`     | Céu (`high/low` is another name of `bool`; as CircuitPython, TinyGo) | decided |
+
 # Open
 
 1. **Optional arguments** (`pico.open &[title=..., dim=...]`, where fields may
