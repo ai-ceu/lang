@@ -1,0 +1,3 @@
+;;! line 2 : expected type :bool : have :int
+if 1 {
+}

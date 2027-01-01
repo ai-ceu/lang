@@ -1,0 +1,89 @@
+;; a `break` in a branch aborts the others, also while they start
+;;>    0 int 1
+;;>    0 int 2
+;;>    0 int 4
+;;>  300 int 5
+;;>  600 int 5
+;;>  900 int 7
+;;>  900 int 8
+;;>  900 int 8
+;;>  900 int 9
+;;> 1200 int 10
+;;> 1200 str in
+;;> 1500 str out
+;;> 1500 str in
+;;> 1800 str out
+loop {
+    tst.int(1)
+    par {
+        par :any {
+            await :never
+        } with {
+            tst.int(2)
+            break
+        } with {
+            tst.int(3)
+        }
+    } with {
+        tst.int(3)
+    }
+}
+tst.int(4)
+task T () -> :never {
+    loop on :tick {
+        tst.int(5)
+    }
+}
+loop {
+    par :all {
+        spawn T()
+        await :never
+    } with {
+        watching 5s {
+            await 700ms
+            until true
+        }
+    }
+}
+tst.int(7)
+var n = 0
+loop {
+    par {
+        loop {
+            await 100ms
+            set n += 1
+            if n == 2 {
+                tst.int(8)
+                break
+            }
+        }
+        tst.int(8)
+        while false
+    } with {
+        await 1s
+        tst.int(99)
+    }
+}
+tst.int(9)
+await :tick
+await :tick
+tst.int(10)
+task U () -> :nil {
+    loop {
+        pool ts :T[]
+        par {
+            spawn @ts T()
+            await :never
+        } with {
+            tst.str("in")
+            await :tick
+            tst.str("out")
+            break
+        }
+    }
+}
+loop i in (0, 2) {
+    spawn U()
+    await :tick
+}
+await :never

@@ -1,0 +1,33 @@
+;;>    0 int 0
+;;>    0 int 11
+;;>    0 int 12
+;;>  300 int 21
+;;>  600 int 22
+;;>  900 int 1
+;;> 1200 int 1
+;;> 1200 int 30
+loop i in (0, 3) {
+    if i == 0 {
+        tst.int(0)
+    } else {
+        tst.int(10 + i)
+    }
+}
+task T () -> :never {
+    loop on :tick {
+        tst.int(1)
+    }
+}
+;; `await` and `spawn` in a branch
+loop i in (1, 4) {
+    if i < 3 {
+        await :key
+        tst.int(20 + i)
+    } else {
+        spawn T()
+        await :key
+        await :key
+        if true { tst.int(30) }
+    }
+}
+await :never

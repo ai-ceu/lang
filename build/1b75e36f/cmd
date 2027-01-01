@@ -1,0 +1,1 @@
+cc -O1 -Werror=incompatible-pointer-types -Werror=implicit-function-declaration -Werror=int-conversion -I/root/w/ia-atmos_lang/src/runtime

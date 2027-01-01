@@ -1,8 +1,0 @@
-;;! line 4 : `break` must be in a loop, and cannot leave a `par`
-loop {
-    par {
-        break
-    } with {
-        await 1s
-    }
-}

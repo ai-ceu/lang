@@ -22,7 +22,8 @@ What is implemented:
 - `pool ts :T[5]` (fixed memory), `pool ts :T[]` (heap), and `spawn @ts T(...)`
 - `par`, `par :any`, `par :all`, `watching :evt { ... }`
 - `loop`, `loop v on :evt &[...]`, `loop on 1s`, `loop i in (1, 6)`
-- `until`, `while`, `break`, which cannot leave a `par`
+- `until`, `while`, `break`, also from inside a `par`
+- `if c { ... } else { ... }`
 - `s where { x = ... }` after a statement
 - `await 1s`, `await :evt &[...]`, `await :never`
 - `val`, `var`, `pin` (only in the outermost block), `set`

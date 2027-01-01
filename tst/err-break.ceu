@@ -1,0 +1,6 @@
+;;! line 4 : `break` must be in a loop
+loop i in (0, 2) { }
+par {
+    break
+} with {
+}

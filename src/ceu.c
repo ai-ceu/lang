@@ -236,6 +236,7 @@ static Type TNIL   = { .tag=":nil",   .c="void" };
 static Type TBOOL  = { .tag=":bool",  .c="bool" };
 static Type TINT   = { .tag=":int",   .c="long" };
 static Type TFLOAT = { .tag=":float", .c="double" };
+static Type TFLAG  = { .tag=":flag",  .c="uint8_t" };      // internal
 static Type TBYTES = { .tag=":bytes", .c="const char*" };
 
 static Type* TYPES[256] = { &TNIL, &TBOOL, &TINT, &TFLOAT, &TBYTES };
@@ -682,9 +683,22 @@ static int  TAB  = 3;
 static bool LOOP_ON = false;    // inside a `loop on`
 static int  EVTS = 0;
 static bool NEVER = false;      // the last statement never terminates
-static bool* BREAK = NULL;      // the innermost loop has a `break`
+
+typedef struct Loop {           // the innermost loop
+    bool brk;                   // has a `break`
+    bool held;                  // which may skip the end of tasks
+    struct Start* out;          // the `par` outside it
+} Loop;
+static Loop* LOOP = NULL;
+
+typedef struct Start {          // the innermost `par`
+    char* v;                    // variable: true while it starts its branches
+    bool  brk;                  // a `break` leaves it
+    struct Start* up;
+} Start;
+static Start* START = NULL;
+
 static int   HOLD = 0;          // trails that the last statement keeps until the end of its block
-static bool HELD = false;       // the last block has such trails
 
 static void out (const char* fmt, ...) {
     va_list ap;
@@ -744,6 +758,9 @@ static char* pattern (Type* evt) {
 
 // Stops the trails, and the tasks in them.
 static void stop (int trl, int n) {
+    if (n == 0) {
+        return;
+    }
     out("ceu_stop(%s, %d, %s);", trail(trl), n, TASK ? "self" : "NULL");
 }
 
@@ -786,16 +803,16 @@ static int stmt_await (int trl) {
 // The body of a loop. A `break` skips the end of the body, which stops its
 // tasks, so they stop after the loop.
 static int body (int trl) {
-    bool  brk = false;
-    bool* old = BREAK;
-    BREAK = &brk;
+    Loop  loop = { .out=START };
+    Loop* old  = LOOP;
+    LOOP = &loop;
     int n = block(trl);
-    BREAK = old;
+    LOOP = old;
     out("}");
-    if (brk && HELD) {
+    if (loop.brk && loop.held) {
         stop(trl, n);
     }
-    NEVER = !brk;
+    NEVER = !loop.brk;
     return n;
 }
 
@@ -871,19 +888,54 @@ static int stmt_loop (int trl) {
     return n ? n : 1;
 }
 
+// Leaves the loop from inside `s` and the ones outside it. While one still
+// starts its branches, it is the `par` that leaves (its variable is 2).
+static char* leave (Start* s) {
+    Buf b = {0};
+    for (; s!=LOOP->out; s=s->up) {
+        if (s->v == NULL) {
+            s->v = var_new("start", false, &TFLAG, T0.lin)->c;
+            NVARS--;
+        }
+        s->brk = true;
+        LOOP->held = true;
+        put(&b, "if (%s) { %s = 2; return; } ", s->v, s->v);
+    }
+    put(&b, "break;");
+    return b.s;
+}
+
 // until (c)   while (c)   break
 static void stmt_break (void) {
     char* s = T0.s;
-    if (BREAK == NULL) {
-        error(T0.lin, "`%s` must be in a loop, and cannot leave a `par`", s);
+    if (LOOP == NULL) {
+        error(T0.lin, "`%s` must be in a loop", s);
     }
-    *BREAK = true;
+    LOOP->brk = true;
     if (!strcmp(s, "break")) {
-        out("break;");
+        out("%s", leave(START));
+        NEVER = true;
     } else {
-        Exp e = expr_as(&TBOOL);
-        out(!strcmp(s,"until") ? "if (%s) break;" : "if (!(%s)) break;", e.s);
+        char* c = expr_as(&TBOOL).s;
+        out(!strcmp(s,"until") ? "if (%s) { %s }" : "if (!(%s)) { %s }", c, leave(START));
     }
+}
+
+// if c { ... } else { ... }
+static int stmt_if (int trl) {
+    out("if (%s) {", expr_as(&TBOOL).s);
+    NEVER = false;
+    int  n = block(trl);
+    bool never = NEVER;
+    NEVER = false;
+    if (accept("else")) {
+        out("} else {");
+        int m = block(trl);
+        n = (m > n) ? m : n;
+    }
+    NEVER = never && NEVER;
+    out("}");
+    return n;
 }
 
 // Each branch is a `case`, in its own trail. The first one uses the trail
@@ -914,30 +966,24 @@ static int stmt_par (int trl, Par par) {
     char* v   = NULL;
     char* end = NULL;
     if (par != PAR) {
-        v   = var_new(any ? "any" : "all", false, any ? &TBOOL : &TINT, lin)->c;
+        v   = var_new(any ? "any" : "all", false, any ? &TFLAG : &TINT, lin)->c;
         end = strrchr(v,'>') ? strrchr(v,'>')+1 : v;
         NVARS--;
     }
-    bool* brk = BREAK;
-    BREAK = NULL;
+    Start start = { .v=(any ? v : NULL), .up=START };
+    START = &start;
     Buf up = CODE;
     Buf brs = {0};
-    Buf gos = {0};
     int  n = 0;
     int  k = 0;             // branches
+    int  lbls[256];
     int  nevers = 0;
     bool more;
     do {
-        int lbl = NLBLS++;
-        put(&gos, "%*s", TAB*4, "");
-        if (any && k>0) {
-            put(&gos, "if (%s) ", v);
+        if (k == 256) {
+            error(lin, "too many branches");
         }
-        if (TASK) {
-            put(&gos, "ceu_go_%s(self, %d);\n", TASK->f.id, lbl);
-        } else {
-            put(&gos, "ceu_go(%d);\n", lbl);
-        }
+        lbls[k] = NLBLS++;
         CODE = (Buf) {0};
         if (par==WATCHING && k==0) {
             TAB++;
@@ -949,14 +995,14 @@ static int stmt_par (int trl, Par par) {
             n += block(trl + n);
             more = (par != WATCHING) && accept("with");
         }
-        put(&brs, "%*scase %d:\n%s", (TAB-1)*4, "", lbl, CODE.s ? CODE.s : "");
+        put(&brs, "%*scase %d:\n%s", (TAB-1)*4, "", lbls[k], CODE.s ? CODE.s : "");
         k++;
         CODE = (Buf) {0};
         if (par==PAR || NEVER) {
             nevers++;
             out("return;");
         } else if (any) {
-            out("if (%s) { %s = false; return; }", v, v);
+            out("if (%s) { %s = 0; return; }", v, v);
             out("goto %s;", end);
         } else {
             out("if (--%s > 0) return;", v);
@@ -964,21 +1010,40 @@ static int stmt_par (int trl, Par par) {
         }
         put(&brs, "%s", CODE.s);
     } while (more);
-    BREAK = brk;
+    START = start.up;
     CODE  = up;
-    NEVER = (par==PAR) || (any ? nevers==k : nevers>0);
-    if (any) {
-        out("%s = true;", v);
-    } else if (par == PAR_ALL) {
+    if (par == PAR_ALL) {
         out("%s = %d;", v, k);
     }
-    put(&CODE, "%s", gos.s);
+    if (start.v) {
+        out("%s = 1;", start.v);
+    }
+    for (int i=0; i<k; i++) {
+        char* cond = cat("", "");
+        if (start.v && i>0) {
+            Buf c = {0};
+            put(&c, start.brk ? "if (%s == 1) " : "if (%s) ", start.v);
+            cond = c.s;
+        }
+        if (TASK) {
+            out("%sceu_go_%s(self, %d);", cond, TASK->f.id, lbls[i]);
+        } else {
+            out("%sceu_go(%d);", cond, lbls[i]);
+        }
+    }
+    if (start.brk) {
+        out("if (%s == 2) { %s = 0; %s }", start.v, start.v, leave(START));
+    }
     if (any) {
-        out("if (%s) { %s = false; return; }", v, v);
+        out("if (%s) { %s = 0; return; }", v, v);
         out("goto %s;", end);
     } else {
+        if (start.v) {
+            out("%s = 0;", start.v);
+        }
         out("return;");
     }
+    NEVER = (par==PAR) || (any ? nevers==k : nevers>0);
     put(&CODE, "%s", brs.s);
     if (par != PAR) {
         put(&CODE, "%*s%s:;\n", (TAB-1)*4, "", end);
@@ -1364,6 +1429,8 @@ static int stmt_one (int trl) {
         return stmt_await(trl);
     } else if (accept("loop")) {
         return stmt_loop(trl);
+    } else if (accept("if")) {
+        return stmt_if(trl);
     } else if (accept("par")) {
         return stmt_par(trl, PAR);
     } else if (accept("watching")) {
@@ -1391,7 +1458,7 @@ static int stmt_one (int trl) {
         int n = stmt_spawn(trl);
         HOLD = n;
         return n;
-    } else if (T1.tk==T_ID && !is("if")) {
+    } else if (T1.tk == T_ID) {
         int   lin = T1.lin;
         bool  call;
         char* s   = call_or_name(&call).s;
@@ -1466,7 +1533,9 @@ static int stmts (int trl) {
     if (cur>trl && !NEVER) {
         stop(trl, cur-trl);
     }
-    HELD = (cur > trl);
+    if (cur>trl && LOOP) {
+        LOOP->held = true;
+    }
     return max;
 }
 

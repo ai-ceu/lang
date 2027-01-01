@@ -397,8 +397,9 @@ required, and are to be reviewed when an example discusses them.
 | 77 | Constant of a module | ``val math.pi = `:float M_PI` ``, with no memory                         | new                                      | provisional |
 | 78 | `pin` as a name      | `pin` is a keyword only at the start of a declaration, so that `task Blink (pin :int, ...)` of blink 04 is valid | new | provisional |
 | 79 | Full pool            | the arguments of a `spawn` are not evaluated when the pool is full (details 56) | new | provisional |
-| 80 | Order in a pool      | an instance takes the first free slot, and events traverse the slots in order, so a new task may react before an older one | Céu (slots) | provisional |
-| 81 | `break` and `par`    | `until`, `while`, and `break` cannot leave a `par` or a `watching` | new | provisional |
+| 80 | Order in a pool      | an instance takes the first free slot, and events traverse the slots in order, so a new task may react before an older one; the tasks of a pool in the heap react after all others | Céu (slots) | provisional |
+| 81 | `break` and `par`    | `until`, `while`, and `break` may leave a `par` or a `watching` inside the loop, which aborts all of its branches | Atmos and Céu | decided |
+| 82 | `if` as a statement  | `if c { ... } else { ... }`, with a `bool` condition; no `else if`, as in Atmos, which has `ifs` for it (not implemented) | Atmos, new (check) | provisional |
 
 # Open
 
