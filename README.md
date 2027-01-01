@@ -16,8 +16,9 @@ An environment provides the events and the functions, in a file `env.ceu`:
 
 # Implementation
 
-The first version has only trails, with no tasks:
+What is implemented:
 
+- `task T (...) -> :nil` or `-> :never`, and `spawn T(...)`, with no pools
 - `par`, `loop`, `loop v on :evt &[...]`
 - `await 1s`, `await :evt &[...]`, `await :never`
 - `val`, `var`, `pin` (only in the outermost block), `set`
@@ -38,6 +39,10 @@ The first version has only trails, with no tasks:
 - Types are checked by the compiler. An error inside a native literal comes
   from gcc, in the line of the `.ceu`.
 
+- A task is a `struct` with its parameters and variables, and a function as the
+  one of the program. Each `spawn` reserves one `struct`, `static` or inside
+  the one of the parent task. The end of a block stops the trails of its tasks.
+
 `src/ceu.h` is the runtime: an event marks the trails that await it, and then
 runs them in order.
 
@@ -47,4 +52,7 @@ Arduino Uno, `-Os`, in bytes of ROM / RAM:
 |-----------|-----------|-----------|---------------|
 | blink-01  | 1058 / 9  | 1266 / 19 | 1598 / 34     |
 | blink-02  | 1104 / 30 | 1534 / 31 | 1954 / 48     |
+| blink-04  | -         | 1508 / 64 | -             |
 | button-01 | 942 / 9   | 1430 / 26 | 1290 / 24     |
+
+blink-04 is blink-02 with a task.

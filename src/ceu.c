@@ -77,7 +77,7 @@ static void next (void) {
     static const char* SYMS[] = {       // the longest first
         "<--", "<-", "->", "=>", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=",
         "*=", "/=", "{", "}", "(", ")", "[", "]", ",", ".", "=", "+", "-",
-        "*", "/", "%", "<", ">", "!", "&", NULL
+        "*", "/", "%", "<", ">", "!", "&", "@", NULL
     };
     T0 = T1;
     bool nl = (T1.s == NULL);
@@ -199,7 +199,7 @@ static char* expect_tk (TK tk, const char* s) {
 static char* expect_id (void) {
     static const char* KEYS[] = {
         "await", "data", "else", "false", "func", "if", "import", "in", "loop",
-        "on", "par", "pin", "set", "spawn", "task", "true", "val", "var", "with", NULL
+        "on", "par", "set", "spawn", "task", "true", "val", "var", "with", NULL
     };
     for (int i=0; KEYS[i]; i++) {
         if (is(KEYS[i])) {
@@ -289,14 +289,25 @@ static Var VARS[256];       // the visible ones, the innermost last
 static int NVARS = 0;
 static int NDCLS = 0;       // all variables, to have unique names in C
 
-typedef struct { char* id; char* c; Type* pars[16]; int n; Type* ret; } Func;
+typedef struct { char* id; char* c; char* ids[16]; Type* pars[16]; int n; Type* ret; } Func;
 
 static Func FUNCS[256];     // from the environment
 static int  NFUNCS = 0;
 
-static Buf HEAD, DCLS, CODE;
+typedef struct {
+    Func f;             // name and parameters
+    int  trails;
+    int  lbls;          // its labels are less than it
+} Task;
+
+static Task  TASKS[64];
+static int   NTASKS = 0;
+static Task* TASK = NULL;   // being compiled
+
+// The output, in this order; inside a task, DCLS and CODE are its own.
+static Buf HEAD, STRUCTS, DCLS, BODIES, CODE;
 static int NLBLS = 1;       // `case` labels (0 is the start)
-static int TRAILS = 1;
+static int TRAILS = 1;      // a vector needs at least one
 static bool CLOCK = false;
 
 static Var* var_get (const char* id) {
@@ -331,13 +342,14 @@ static Var* var_add (char* id, char* c, bool mut, Type* type, int lin) {
     return &VARS[NVARS++];
 }
 
-// Every variable is static: its value survives an `await`.
+// Every variable is static, or a field of its task: its value survives an
+// `await`.
 static Var* var_new (char* id, bool mut, Type* type, int lin) {
     Buf c = {0};
     put(&c, "%s_%d", id, ++NDCLS);
     line(&DCLS, lin);
-    put(&DCLS, "static %s %s;\n", type->c, c.s);
-    return var_add(id, c.s, mut, type, lin);
+    put(&DCLS, "%s%s %s;\n", TASK ? "    " : "static ", type->c, c.s);
+    return var_add(id, TASK ? cat("self->",c.s) : c.s, mut, type, lin);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -657,11 +669,14 @@ static Exp expr (Type* want) {
 
 ///////////////////////////////////////////////////////////////////////////////
 // STATEMENTS: generate CODE, and return the number of trails they use
+//
+// Inside a task, a trail is relative to the first one of its instance.
 ///////////////////////////////////////////////////////////////////////////////
 
 static int  TAB  = 3;
 static bool LOOP_ON = false;    // inside a `loop on`
 static int  EVTS = 0;
+static bool NEVER = false;      // the last statement never terminates
 
 static void out (const char* fmt, ...) {
     va_list ap;
@@ -675,6 +690,18 @@ static void out (const char* fmt, ...) {
 }
 
 static int block (int trl);
+
+static char* trail (int trl) {
+    Buf b = {0};
+    if (TASK == NULL) {
+        put(&b, "%d", trl);
+    } else if (trl == 0) {
+        put(&b, "self->trl");
+    } else {
+        put(&b, "self->trl+%d", trl);
+    }
+    return b.s;
+}
 
 // :pin  :mouse.button.dn
 static Type* event (void) {
@@ -713,13 +740,14 @@ static void no_loop_on (const char* s) {
     }
 }
 
-static void stmt_await (int trl) {
+static int stmt_await (int trl) {
     no_loop_on("await");
     if (T1.tk == T_TAG) {
         if (!strcmp(T1.s, ":never")) {
             next();
             out("return;");
-            return;
+            NEVER = true;
+            return 0;
         }
         Type* evt = event();
         char* pat = pattern(evt);
@@ -728,7 +756,7 @@ static void stmt_await (int trl) {
             out("do {");
             TAB++;
         }
-        out("ceu_await(%d, EVT_%s, %d); return; case %d:;", trl, under(evt->tag+1), lbl, lbl);
+        out("ceu_await(%s, EVT_%s, %d); return; case %d:;", trail(trl), under(evt->tag+1), lbl, lbl);
         if (pat) {
             TAB--;
             out("} while (%s);", pat);
@@ -737,8 +765,9 @@ static void stmt_await (int trl) {
         CLOCK = true;
         char* us = expr_as(&TINT).s;
         int lbl = NLBLS++;
-        out("ceu_await_clock(%d, %s, %d); return; case %d:;", trl, us, lbl, lbl);
+        out("ceu_await_clock(%s, %s, %d); return; case %d:;", trail(trl), us, lbl, lbl);
     }
+    return 1;
 }
 
 static int stmt_loop (int trl) {
@@ -747,6 +776,7 @@ static int stmt_loop (int trl) {
         out("while (1) {");
         int n = block(trl);
         out("}");
+        NEVER = true;
         return n;
     }
 
@@ -759,7 +789,7 @@ static int stmt_loop (int trl) {
     int   old = NVARS;
     out("while (1) {");
     TAB++;
-    out("ceu_await(%d, EVT_%s, %d); return; case %d:;", trl, under(evt->tag+1), lbl, lbl);
+    out("ceu_await(%s, EVT_%s, %d); return; case %d:;", trail(trl), under(evt->tag+1), lbl, lbl);
     if (pat) {
         out("if (%s) continue;", pat);
     }
@@ -772,11 +802,12 @@ static int stmt_loop (int trl) {
     }
     TAB--;
     LOOP_ON = true;
-    block(trl);
+    int n = block(trl);
     LOOP_ON = false;
     out("}");
     NVARS = old;
-    return 1;
+    NEVER = true;
+    return n ? n : 1;
 }
 
 // Each branch is a `case`, in its own trail. The first one uses the trail
@@ -789,7 +820,11 @@ static int stmt_par (int trl) {
     int n = 0;
     do {
         int lbl = NLBLS++;
-        put(&gos, "%*sceu_go(%d);\n", TAB*4, "", lbl);
+        if (TASK) {
+            put(&gos, "%*sceu_go_%s(self, %d);\n", TAB*4, "", TASK->f.id, lbl);
+        } else {
+            put(&gos, "%*sceu_go(%d);\n", TAB*4, "", lbl);
+        }
         CODE = (Buf) {0};
         n += block(trl + n);
         put(&brs, "%*scase %d:\n%s%*sreturn;\n", (TAB-1)*4, "", lbl,
@@ -797,13 +832,14 @@ static int stmt_par (int trl) {
     } while (accept("with"));
     CODE = up;
     put(&CODE, "%s%*sreturn;\n%s", gos.s, TAB*4, "", brs.s);
+    NEVER = true;
     return n;
 }
 
 static void stmt_dcl (void) {
     char* kind = T0.s;
     int   lin  = T0.lin;
-    if (!strcmp(kind,"pin") && TAB!=3) {
+    if (!strcmp(kind,"pin") && (TAB!=3 || TASK)) {
         error(lin, "`pin` in an inner block is not implemented");
     }
     char* id = expect_id();
@@ -851,7 +887,7 @@ static void stmt_set (void) {
 }
 
 static void outermost (const char* s) {
-    if (TAB != 3) {
+    if (TAB!=3 || TASK) {
         error(T0.lin, "`%s` must be in the outermost block", s);
     }
 }
@@ -926,6 +962,23 @@ static void stmt_data (void) {
     }
 }
 
+// (y :float, speed :float)
+static void params (Func* f) {
+    expect("(");
+    while (!is(")")) {
+        if (f->n == 16) {
+            error(T1.lin, "too many parameters");
+        }
+        f->ids[f->n]    = expect_id();
+        f->pars[f->n++] = type();
+        if (!is(")")) {
+            expect(",");
+        }
+    }
+    expect(")");
+    expect("->");
+}
+
 // func arduino.digital.read (n :int) -> :bool { `digitalRead($n)` }
 static void stmt_func (void) {
     outermost("func");
@@ -942,24 +995,8 @@ static void stmt_func (void) {
     }
     Func* f   = &FUNCS[NFUNCS++];
     int   old = NVARS;
-    Buf   ps  = {0};
     *f = (Func) { .id=id, .c=cat("f_",under(id)) };
-    expect("(");
-    while (!is(")")) {
-        if (f->n == 16) {
-            error(T1.lin, "too many parameters");
-        }
-        char* p = expect_id();
-        Type* t = type();
-        put(&ps, "%s%s %s", f->n ? ", " : "", t->c, p);
-        var_add(p, p, false, t, T0.lin);
-        f->pars[f->n++] = t;
-        if (!is(")")) {
-            expect(",");
-        }
-    }
-    expect(")");
-    expect("->");
+    params(f);
     f->ret = type();
     expect("{");
     if (T1.tk != T_NAT) {
@@ -967,10 +1004,112 @@ static void stmt_func (void) {
     }
     next();
     line(&HEAD, lin);
-    put(&HEAD, "static %s %s (%s) { %s%s; }\n", f->ret->c, f->c,
-        f->n ? ps.s : "void", f->ret==&TNIL ? "" : "return ", native(T0.s));
+    put(&HEAD, "static %s %s (%s", f->ret->c, f->c, f->n ? "" : "void");
+    for (int i=0; i<f->n; i++) {
+        put(&HEAD, "%s%s %s", i ? ", " : "", f->pars[i]->c, f->ids[i]);
+        var_add(f->ids[i], f->ids[i], false, f->pars[i], lin);
+    }
+    put(&HEAD, ") { %s%s; }\n", f->ret==&TNIL ? "" : "return ", native(T0.s));
     expect("}");
     NVARS = old;
+}
+
+static Task* task_get (const char* id) {
+    for (int i=0; i<NTASKS; i++) {
+        if (!strcmp(TASKS[i].f.id, id)) {
+            return &TASKS[i];
+        }
+    }
+    return NULL;
+}
+
+// task Bird (y :float, speed :float) -> :never { ... }
+//  - a struct with its parameters and variables
+//  - `ceu_go_Bird`, as `ceu_go`, for an instance
+//  - `ceu_spawn_Bird`, which starts an instance
+static void stmt_task (void) {
+    outermost("task");
+    int   lin = T0.lin;
+    char* id  = expect_id();
+    if (task_get(id)) {
+        error(lin, "task '%s' is already declared", id);
+    }
+    if (NTASKS == 64) {
+        error(lin, "too many tasks");
+    }
+    Task* t = &TASKS[NTASKS];
+    Func* f = &t->f;
+    *t = (Task) { .f={.id=id} };
+    params(f);
+    bool never = !strcmp(T1.s, ":never");
+    if (!never && strcmp(T1.s,":nil")) {
+        error(T1.lin, "a task that returns %s is not implemented", T1.s);
+    }
+    next();
+
+    Buf dcls = DCLS, code = CODE, sets = {0};
+    int old = NVARS, tab = TAB, lbl = NLBLS++;
+    DCLS = CODE = (Buf) {0};
+    TASK = t;
+    TAB  = 2;
+    for (int i=0; i<f->n; i++) {
+        Var* v = var_new(f->ids[i], false, f->pars[i], lin);
+        put(&sets, "    %s = %s;\n", v->c, f->ids[i]);
+    }
+    NEVER = false;
+    t->trails = block(0);
+    t->lbls   = NLBLS;
+    if (never && !NEVER) {
+        error(lin, "task '%s' terminates : expected type :nil", id);
+    }
+
+    put(&STRUCTS, "typedef struct {\n    uint8_t trl;\n%s} Ceu_task_%s;\n", DCLS.s ? DCLS.s : "", id);
+    put(&BODIES, "static void ceu_go_%s (Ceu_task_%s* self, int lbl) {\n", id, id);
+    put(&BODIES, "    switch (lbl) {\n        case %d:\n            ;\n%s    }\n}\n\n", lbl, CODE.s ? CODE.s : "");
+    put(&BODIES, "static void ceu_spawn_%s (Ceu_task_%s* self, int trl", id, id);
+    for (int i=0; i<f->n; i++) {
+        put(&BODIES, ", %s %s", f->pars[i]->c, f->ids[i]);
+    }
+    put(&BODIES, ") {\n    self->trl = trl;\n%s", sets.s ? sets.s : "");
+    put(&BODIES, "    ceu_self(trl, %d, self);\n    ceu_go_%s(self, %d);\n}\n\n", t->trails, id, lbl);
+
+    DCLS = dcls; CODE = code; NVARS = old; TAB = tab; TASK = NULL;
+    NEVER = false;
+    NTASKS++;
+}
+
+// spawn Bird(0.33, 0.15)       the memory is static, or in the parent task
+static int stmt_spawn (int trl) {
+    int lin = T0.lin;
+    if (is("@")) {
+        error(lin, "`spawn` into a pool is not implemented");
+    }
+    char* id = expect_id();
+    Task* t  = task_get(id);
+    if (t == NULL) {
+        error(lin, "task '%s' is not declared", id);
+    }
+    Buf c = {0}, b = {0};
+    put(&c, "%s_%d", id, ++NDCLS);
+    line(&DCLS, lin);
+    put(&DCLS, "%sCeu_task_%s %s;\n", TASK ? "    " : "static ", id, c.s);
+    expect("(");
+    int n = 0;
+    while (!is(")")) {
+        put(&b, ", ");
+        Buf a = {0};
+        arg(&a, &t->f, n++);
+        put(&b, "%s", a.s + (n>1 ? 2 : 0));
+        if (!is(")")) {
+            expect(",");
+        }
+    }
+    expect(")");
+    if (n < t->f.n) {
+        error(lin, "too few arguments to '%s'", id);
+    }
+    out("ceu_spawn_%s(&%s%s, %s%s);", id, TASK ? "self->" : "", c.s, trail(trl), b.s ? b.s : "");
+    return t->trails;
 }
 
 // `C statements`   `:prelude C declarations`
@@ -990,8 +1129,9 @@ static void stmt_native (void) {
 
 static int stmt (int trl) {
     line(&CODE, T1.lin);
+    NEVER = false;
     if (accept("await")) {
-        stmt_await(trl);
+        return stmt_await(trl);
     } else if (accept("loop")) {
         return stmt_loop(trl);
     } else if (accept("par")) {
@@ -1007,7 +1147,9 @@ static int stmt (int trl) {
     } else if (T1.tk == T_NAT) {
         next();
         stmt_native();
-    } else if (is("task") || is("spawn")) {
+    } else if (accept("task")) {
+        stmt_task();
+    } else if (is("pool")) {
         error(T1.lin, "`%s` is not implemented", T1.s);
     } else if (T1.tk==T_ID && !is("if")) {
         int   lin = T1.lin;
@@ -1020,19 +1162,33 @@ static int stmt (int trl) {
     } else {
         expected("a statement");
     }
-    return 1;
+    return 0;
 }
 
+// The tasks of a block keep their trails up to its end, which aborts them.
 static int stmts (int trl) {
-    int max = 1;
+    int max = 0;
+    int cur = trl;
     while (T1.tk!=T_EOF && !is("}")) {
         if (!T1.nl && strcmp(T0.s,"{")) {
             expected("a new line");
         }
-        int n = stmt(trl);
-        if (n > max) {
-            max = n;
+        int n;
+        if (accept("spawn")) {
+            line(&CODE, T0.lin);
+            NEVER = false;
+            n = stmt_spawn(cur);
+            cur += n;
+            n = 0;
+        } else {
+            n = stmt(cur);
         }
+        if (cur-trl+n > max) {
+            max = cur-trl+n;
+        }
+    }
+    if (cur>trl && !NEVER) {
+        out("ceu_self(%s, %d, %s);", trail(trl), cur-trl, TASK ? "self" : "NULL");
     }
     return max;
 }
@@ -1132,9 +1288,20 @@ int main (int argc, char** argv) {
     if (CLOCK) {
         printf("#define CEU_CLOCK\n");
     }
+    if (NTASKS > 0) {
+        printf("#define CEU_TASKS\n");
+    }
     printf("#define CEU_TRAILS %d\n", TRAILS);
     printf("#include \"ceu.h\"\n\n%s\n", HEAD.s ? HEAD.s : "");
+    printf("%s\n", STRUCTS.s ? STRUCTS.s : "");
     printf("%s\n", DCLS.s ? DCLS.s : "");
+    if (NTASKS > 0) {
+        printf("%sstatic void ceu_go_task (void* self, int lbl) {\n", BODIES.s);
+        for (int i=0; i<NTASKS; i++) {
+            printf("    if (lbl < %d) { ceu_go_%s(self, lbl); return; }\n", TASKS[i].lbls, TASKS[i].f.id);
+        }
+        printf("}\n\n");
+    }
     printf("static void ceu_go (int lbl) {\n    switch (lbl) {\n        case 0:\n            ;\n");
     printf("%s    }\n}\n", CODE.s ? CODE.s : "");
     return 0;

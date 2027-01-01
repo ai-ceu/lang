@@ -1,0 +1,6 @@
+;;! line 3 : task 'T' is not declared
+task A () -> :nil {
+    spawn T()
+}
+task T () -> :nil {
+}

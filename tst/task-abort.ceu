@@ -1,0 +1,26 @@
+;; each iteration aborts the tasks of the previous one, also in the same event
+;;>    0 str start
+;;>  300 int 1
+;;>  600 int 2
+;;>  600 str start
+;;>  900 int 1
+;;> 1200 int 2
+;;> 1200 str start
+;;> 1500 int 1
+;;> 1800 int 2
+;;> 1800 str start
+;;> 2100 int 1
+task T () -> :never {
+    var n = 0
+    loop {
+        await :tick
+        set n += 1
+        tst.int(n)
+    }
+}
+loop {
+    spawn T()
+    tst.str("start")
+    await :tick
+    await :tick
+}

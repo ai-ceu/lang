@@ -1,0 +1,31 @@
+;; tasks in parallel, with parameters, and a terminated one
+;;>    0 int 1
+;;>    0 int 2
+;;>    0 int 0
+;;>  600 int 1
+;;>  600 int 1
+;;>  900 int 2
+;;>  900 int 12
+;;> 1200 int 1
+;;> 1200 int 2
+;;> 1800 int 1
+;;> 1800 int 3
+;;> 1800 int 2
+;;> 1800 int 14
+task T (v :int, dt :int) -> :never {
+    var n = 0
+    tst.int(v)
+    loop {
+        await dt
+        set n += 1
+        tst.int(v)
+        tst.int(if v == 1 => n => v*n+10)
+    }
+}
+task U () -> :nil {
+}
+spawn T(1, 600ms)
+spawn T(2, 900ms)
+spawn U()
+tst.int(0)
+await :never

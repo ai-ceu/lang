@@ -1,0 +1,30 @@
+;; a task inside a task, with `par`, and a terminated parent
+;;>    0 int 10
+;;>    0 int 20
+;;>  300 int 11
+;;>  300 int 21
+;;>  600 str end
+;;>  600 int 21
+;;>  900 int 21
+;;> 1200 str end
+;;> 1500 str out
+task In (v :int) -> :never {
+    tst.int(v)
+    loop {
+        await :tick
+        tst.int(v + 1)
+    }
+}
+task Out (v :int, dt :int) -> :nil {
+    spawn In(v)
+    await dt
+    tst.str("end")
+}
+par {
+    spawn Out(10, 500ms)
+    await :never
+} with {
+    spawn Out(20, 1000ms)
+    await 1400ms
+    tst.str("out")
+}

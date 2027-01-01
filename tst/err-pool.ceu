@@ -1,0 +1,4 @@
+;;! line 4 : `spawn` into a pool is not implemented
+task T () -> :nil {
+}
+spawn @ts T()

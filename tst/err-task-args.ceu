@@ -1,0 +1,4 @@
+;;! line 4 : expected type :int : have :bool
+task T (x :int) -> :nil {
+}
+spawn T(true)

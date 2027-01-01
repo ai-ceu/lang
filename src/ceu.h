@@ -1,6 +1,7 @@
 // Ceu: runtime, included by the generated code, which defines
 //  - CEU_TRAILS: number of trails of the program
 //  - CEU_CLOCK:  only if the program awaits time (`await 1s`)
+//  - CEU_TASKS:  only if the program has tasks
 
 #include <stdint.h>
 #include <stdbool.h>
@@ -14,6 +15,9 @@ typedef struct {
 #ifdef CEU_CLOCK
     long    us;     // EVT_TIMER: time left
 #endif
+#ifdef CEU_TASKS
+    void*   self;   // instance of a task, or NULL
+#endif
 } Ceu_Trail;
 
 static Ceu_Trail ceu_trails[CEU_TRAILS];
@@ -21,6 +25,18 @@ static void*     ceu_val;       // value of the current event
 
 // Generated: runs from `lbl` until the trail awaits or terminates.
 static void ceu_go (int lbl);
+#ifdef CEU_TASKS
+static void ceu_go_task (void* self, int lbl);
+
+// The `n` trails from `trl` stop, and now belong to `self`: an instance that
+// starts, or the parent of the ones that are aborted.
+static void ceu_self (int trl, int n, void* self) {
+    for (int i=trl; i<trl+n; i++) {
+        ceu_trails[i].evt  = EVT_NONE;
+        ceu_trails[i].self = self;
+    }
+}
+#endif
 
 static void ceu_await (int trl, int evt, int lbl) {
     ceu_trails[trl].evt = evt;
@@ -32,6 +48,12 @@ static void ceu_run (void) {
     for (int i=0; i<CEU_TRAILS; i++) {
         if (ceu_trails[i].evt == EVT_AWAKE) {
             ceu_trails[i].evt = EVT_NONE;
+#ifdef CEU_TASKS
+            if (ceu_trails[i].self) {
+                ceu_go_task(ceu_trails[i].self, ceu_trails[i].lbl);
+                continue;
+            }
+#endif
             ceu_go(ceu_trails[i].lbl);
         }
     }

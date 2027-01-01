@@ -1,0 +1,4 @@
+;;! line 2 : task 'T' terminates : expected type :nil
+task T () -> :never {
+    await 1s
+}

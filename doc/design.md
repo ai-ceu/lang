@@ -395,6 +395,7 @@ required, and are to be reviewed when an example discusses them.
 | 75 | Modes `'!'` and `'%'` | a field `mode :int`, the first of the record (see open 3); a character is an `int` | Atmos (type of a character) | provisional |
 | 76 | Native in an expression | with its type, `` `:float M_PI` ``; with no tag, it is a statement; `:prelude` is for declarations of C, in the place where it is written | Atmos (which has `:prelude.h` and `:prelude.c`) | provisional |
 | 77 | Constant of a module | ``val math.pi = `:float M_PI` ``, with no memory                         | new                                      | provisional |
+| 78 | `pin` as a name      | `pin` is a keyword only at the start of a declaration, so that `task Blink (pin :int, ...)` of blink 04 is valid | new | provisional |
 
 # Open
 
