@@ -1,0 +1,18 @@
+;;>    0 float 3.5
+;;>    0 int 3
+;;>    0 int -3
+;;>    0 float 2.5
+;;>    0 float 15
+;;>    0 int 5
+;;>    0 int 2
+val a = 7
+tst.float(a / 2)
+tst.int(a // 2)
+tst.int(-7 // 2)
+tst.float(1 * 10 / 4)
+tst.float(a // 2 * 10 / 2)
+var x = 20
+set x //= 4
+tst.int(x)
+val u :u8 = 200
+tst.int(u // 100)

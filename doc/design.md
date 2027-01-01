@@ -408,6 +408,7 @@ required, and are to be reviewed when an example discusses them.
 | 88 | Inputs that generate events | by the existence of tags: `await :pin.2` is one event per pin, and the compiler tells the environment which events are awaited, so that it only reads (or takes interrupts of) those; `await :pin &[n=2]` remains, for a pin chosen at run time, and only then the environment watches all input pins | Céu (`input PIN_02`), Atmos (one event and a pattern) | decided |
 | 89 | Output with a tag    | a call with the pin as a tag, `arduino.digital.write(:pin.13, v)`, not an output event (7), so that the environment knows the output pins at compile time | Atmos (call), Céu (static `OUT_13`) | decided |
 | 90 | Choice of an environment | `ceu --env=dir prog.ceu`: the directory has `env.ceu`, compiled before the program, and `env.cfg`, which says what the build needs; the compiler calls the C compiler | Atmos (`--env`, `env.atm`, `env.cfg`) | decided |
+| 91 | Division             | `/` is always a float (`7 / 2` is `3.5`), and `//` is the division of integers, which truncates towards zero (`-7 // 2` is `-3`) | Atmos (not C and Céu, where `/` of integers is an integer) | decided |
 
 # Open
 
@@ -442,5 +443,4 @@ required, and are to be reviewed when an example discusses them.
    boolean plus the values of the block or of the pattern, which depends on
    how Ceu is to have multiple values.
 8. **Which inputs generate events**: resolved by 88.
-9. **Division of integers**. For now, `7 / 2` is `3`, as in C and Céu. In
-   Atmos, `/` is always a float (`3.5`), and `//` is the integer division.
+9. **Division of integers**: resolved by 91.

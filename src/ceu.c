@@ -76,7 +76,7 @@ static char* slice (char* a, char* b) {
 static void next (void) {
     static const char* SYMS[] = {       // the longest first
         "<--", "<-", "->", "=>", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=",
-        "*=", "/=", "{", "}", "(", ")", "[", "]", ",", ".", "=", "+", "-",
+        "*=", "//=", "//", "/=", "{", "}", "(", ")", "[", "]", ",", ".", "=", "+", "-",
         "*", "/", "%", "<", ">", "!", "&", "@", NULL
     };
     T0 = T1;
@@ -743,7 +743,7 @@ static Exp prim (Type* want) {
 static Exp binary (Type* want, int lvl) {
     static const struct { const char* op; int lvl; } OPS[] = {
         {"||",1}, {"&&",2}, {"==",3}, {"!=",3}, {"<=",4}, {">=",4}, {"<",4},
-        {">",4}, {"+",5}, {"-",5}, {"*",6}, {"/",6}, {"%",6}, {NULL,0}
+        {">",4}, {"+",5}, {"-",5}, {"*",6}, {"/",6}, {"//",6}, {"%",6}, {NULL,0}
     };
     Exp e = prim(want);
     while (!T1.nl) {
@@ -760,7 +760,7 @@ static Exp binary (Type* want, int lvl) {
         Type* t   = common(e, f);
         bool  ok  = (t != NULL) && (
             (l <= 2)        ? (t == &TBOOL) :
-            !strcmp(op,"%") ? (t->num=='i' || t->num=='u') :
+            (!strcmp(op,"%") || !strcmp(op,"//")) ? (t->num=='i' || t->num=='u') :
             t->num || (l==3 && (t==&TBOOL || t->kind==OPAQUE))
         );
         if (!ok) {
@@ -769,7 +769,12 @@ static Exp binary (Type* want, int lvl) {
         check(t, e, lin);
         check(t, f, lin);
         Buf s = {0};
-        put(&s, "%s %s %s", operand(e), op, operand(f));
+        if (!strcmp(op,"/") && t->num!='f') {       // 7 / 2   is 3.5
+            t = &TFLOAT;
+            put(&s, "(%s) (%s) / %s", t->c, operand(e), operand(f));
+        } else {                                    // 7 // 2  is 3
+            put(&s, "%s %s %s", operand(e), strcmp(op,"//") ? op : "/", operand(f));
+        }
         e = wrap(s.s, (l <= 4) ? &TBOOL : t);
     }
     return e;
@@ -1376,13 +1381,22 @@ static int stmt_set (int trl) {
     if (!v->mut) {
         error(lin, "variable '%s' is immutable", id);
     }
-    if (!(is("=") || is("+=") || is("-=") || is("*=") || is("/="))) {
+    if (!(is("=") || is("+=") || is("-=") || is("*=") || is("/=") || is("//="))) {
         expected("=");
     }
     next();
     char* op = T0.s;
     if (strcmp(op,"=") && !v->type->num) {
         error(lin, "invalid operation : %s %s", v->type->tag, op);
+    }
+    if (!strcmp(op,"/=") && v->type->num!='f') {
+        error(lin, "expected type %s : have :float", v->type->tag);
+    }
+    if (!strcmp(op,"//=")) {
+        if (v->type->num == 'f') {
+            error(lin, "invalid operation : %s //=", v->type->tag);
+        }
+        op = "/=";
     }
     Exp e;
     int n = value(trl, v->type, &e);

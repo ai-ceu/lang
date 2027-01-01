@@ -1,0 +1,2 @@
+;;! line 2 : expected type :int : have :float
+val x :int = 7 / 2
