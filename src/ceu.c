@@ -199,7 +199,7 @@ static char* expect_tk (TK tk, const char* s) {
 static char* expect_id (void) {
     static const char* KEYS[] = {
         "await", "break", "data", "else", "false", "func", "if", "ifs", "import", "in",
-        "loop", "on", "par", "pool", "return", "set", "spawn", "task", "true", "until", "val", "var", "watching",
+        "loop", "on", "own", "par", "pool", "return", "set", "spawn", "task", "true", "until", "val", "var", "watching",
         "where", "while", "with", NULL
     };
     for (int i=0; KEYS[i]; i++) {
@@ -1340,8 +1340,8 @@ static int stmt_par (int trl, Par par) {
 static int stmt_dcl (int trl) {
     char* kind = T0.s;
     int   lin  = T0.lin;
-    if (!strcmp(kind,"pin") && (TAB!=3 || TASK || FUNC)) {
-        error(lin, "`pin` in an inner block is not implemented");
+    if ((!strcmp(kind,"own") || !strcmp(kind,"pin")) && (TAB!=3 || TASK || FUNC)) {
+        error(lin, "`own` in an inner block is not implemented");
     }
     char* id = expect_id();
     if (is(".")) {                      // val math.pi = `:float M_PI`
@@ -1792,7 +1792,8 @@ static int stmt_one (int trl) {
         return stmt_par(trl, WATCHING);
     } else if (accept("until") || accept("while") || accept("break")) {
         stmt_break();
-    } else if (accept("val") || accept("var") || accept("pin")) {
+    } else if (accept("val") || accept("var") || accept("own")
+            || accept("pin")) {       // old name of `own`, until env-pico changes
         return stmt_dcl(trl);
     } else if (accept("set")) {
         return stmt_set(trl);

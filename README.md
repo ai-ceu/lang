@@ -26,7 +26,7 @@ What is implemented:
 - `if c { ... } else { ... }`, `ifs { c => ... ; else => ... }`
 - `s where { x = ... }` after a statement
 - `await 1s`, `await :evt &[...]`, `await :never`
-- `val`, `var`, `pin` (only in the outermost block), `set`
+- `val`, `var`, `own` (only in the outermost block), `set`
 - expressions, with the precedences and the arithmetic of C; `if c => a => b`
 - types `:int`, `:uint`, `:i8` to `:u64`, `:float`, `:f32`, `:f64`, `:bool`, `:bytes`, and the ones of `data`
 - `data`, native literals, and `func`, with a body in Ceu or native

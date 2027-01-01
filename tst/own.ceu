@@ -1,0 +1,9 @@
+;;>    0 str a
+;;>    0 int 3
+own f = tst.out()
+own s = "a"
+tst.str(s)
+task T (pin :int) -> :nil {
+    tst.int(pin)
+}
+spawn T(3)

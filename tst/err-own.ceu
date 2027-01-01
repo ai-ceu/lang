@@ -1,0 +1,4 @@
+;;! line 3 : `own` in an inner block is not implemented
+loop {
+    own s = "a"
+}
