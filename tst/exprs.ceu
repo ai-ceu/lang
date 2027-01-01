@@ -1,0 +1,29 @@
+;;>    0 int 7
+;;>    0 float 2.5
+;;>    0 int 100000
+;;>    0 int -3
+;;>    0 str a;;b
+;;>    0 pos % 3 0
+;;>    0 pos ! 0 4
+;;>    0 int 30
+;;>    0 float 3.14159
+;;>    0 int 2
+import math
+val a = 1 + 2 * 3
+val f :float = 5 / 2.0
+val big = 1000 * 100
+var c = -3
+val s = "a;;b"
+tst.int(a)      ;; comment
+tst.float(f)
+tst.int(big)
+tst.int(c)
+tst.str(s)
+tst.pos <- ['%', x=3]
+tst.pos &['!',
+    y = 4,
+]
+tst.int <-- tst.add(10) <-- 20
+tst.float(math.pi)
+val t = :key.up
+tst.int(t)

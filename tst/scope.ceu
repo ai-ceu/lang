@@ -1,0 +1,23 @@
+;;>  300 int 1
+;;>  300 int 10
+;;>  600 int 1
+;;>  600 int 10
+val x = 10
+;;>  900 int 1
+;;> 1200 int 1
+;;> 1500 int 1
+;;> 1800 int 1
+;;> 2100 int 1
+par {
+    loop {
+        await :key
+        val x = 1
+        tst.int(x)
+    }
+} with {
+    await :key
+    tst.int(x)
+    await :key
+    tst.int(x)
+    await :never
+}

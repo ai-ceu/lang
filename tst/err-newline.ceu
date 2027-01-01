@@ -1,0 +1,2 @@
+;;! line 2 : expected a new line : have tst
+tst.int(1) tst.int(2)

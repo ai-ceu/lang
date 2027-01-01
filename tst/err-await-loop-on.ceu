@@ -1,0 +1,4 @@
+;;! line 3 : unexpected `await` inside `loop on`
+loop on :key {
+    await 1s
+}

@@ -1,0 +1,12 @@
+;; a trail does not awake twice in the same event
+;;>  300 int 1
+;;>  600 int 2
+;;>  900 int 3
+await :key
+tst.int(1)
+await :key
+tst.int(2)
+await :key
+tst.int(3)
+await :never
+tst.int(4)

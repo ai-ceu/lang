@@ -1,0 +1,21 @@
+;;>    0 int 1
+;;>    0 int 2
+;;>    0 int 3
+;;>  600 int 2
+;;>  600 int 1
+;;>  600 int 3
+par {
+    tst.int(1)
+    await 600ms
+    tst.int(1)
+} with {
+    par {
+        tst.int(2)
+        await 400ms
+        tst.int(2)
+    } with {
+        tst.int(3)
+        await 600ms
+        tst.int(3)
+    }
+}

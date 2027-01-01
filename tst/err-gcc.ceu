@@ -1,0 +1,3 @@
+;;! tst/err-gcc.ceu:3:
+val x = 10
+tst.int(x.y)

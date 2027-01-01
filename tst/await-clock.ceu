@@ -1,0 +1,8 @@
+;;>    0 int 1
+;;> 1200 int 2
+;;> 1500 int 3
+tst.int(1)
+await 1s
+tst.int(2)
+await 500ms
+tst.int(3)

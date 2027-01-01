@@ -1,0 +1,14 @@
+;;>  600 int 2
+;;>  600 int 20
+;;> 1500 int 2
+;;> 1500 int 10
+;;> 1800 int 99
+par {
+    loop e on :key &[n=2] {
+        tst.int(e.n)
+        tst.int(if e.v => 10 => 20)
+    }
+} with {
+    await :key &[n=0, v=false]
+    tst.int(99)
+}

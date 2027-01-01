@@ -1,0 +1,20 @@
+;; the excess of a timer counts for the next: 10 awakes in each 300ms
+;;>  300 int 10
+;;>  600 int 20
+;;>  900 int 30
+;;> 1200 int 40
+;;> 1500 int 50
+;;> 1800 int 60
+;;> 2100 int 70
+var n = 0
+par {
+    loop {
+        await 30ms
+        set n += 1
+    }
+} with {
+    loop {
+        await :key
+        tst.int(n)
+    }
+}

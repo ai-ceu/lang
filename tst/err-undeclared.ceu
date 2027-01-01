@@ -1,0 +1,5 @@
+;;! line 5 : variable 'x' is not declared
+loop on :key {
+    val x = 10
+}
+tst.int(x)
