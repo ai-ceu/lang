@@ -268,7 +268,7 @@ struct Type {
     char   num;         // number: 'i', 'u', 'f'
     int    min, max;    //  its bits, which may depend on the target
     struct Task* task;  // POOL: of its elements    TASKREF
-    int    size;        //       0 if it is in the heap     root: 1 if it is closed
+    int    size;        //       0 if it is in the heap
     char*  trl;         //       its first trail
 };
 
@@ -1540,8 +1540,6 @@ typedef struct {
     bool  nil;          // has the case `nil`
     Type* cs[64];       // the cases that are only a tag
     int   n;
-    int   lin;
-    const char* file;
 } Match;
 
 // Cover all subtypes of the head?
@@ -1564,9 +1562,6 @@ static Type* uncovered (Match* m) {
     }
     return NULL;
 }
-
-static Match MATCHES[256];      // with no `else`: a type may still be extended
-static int   NMATCHES = 0;
 
 // `it` is a name for `e`, and returns the C that sets it, if required.
 static char* it_new (Exp e, int lin) {
@@ -1598,9 +1593,9 @@ static char* it_new (Exp e, int lin) {
     return b.s;
 }
 
-static Match match (Var* v, int lin) {
+static Match match (Var* v) {
     Var* it = &VARS[NVARS-1];
-    return (Match) { .v=v, .it=it, .t=it->type, .lin=lin, .file=FILE_ };
+    return (Match) { .v=v, .it=it, .t=it->type };
 }
 
 // The head is a variable, whose type also changes in the cases.
@@ -1660,10 +1655,6 @@ static Exp match_case (Match* m) {
         r.no = fact(e.s, mut, NULL);
     }
     if (root && uncovered(m)==NULL) {
-        if (NMATCHES == 256) {
-            error(T0.lin, "too many matches");
-        }
-        MATCHES[NMATCHES++] = *m;
         r.s = NULL;
     }
     return r;
@@ -1674,17 +1665,6 @@ static void match_all (Match* m) {
     Type* t = (m->t->root || m->t->kind==OPT) ? uncovered(m) : NULL;
     if (t) {
         error(T1.lin, "`match` has no case for %s", t->tag);
-    }
-}
-
-// A type that was extended after the `match`.
-static void matches_end (void) {
-    for (int i=0; i<NMATCHES; i++) {
-        Type* t = uncovered(&MATCHES[i]);
-        if (t) {
-            FILE_ = MATCHES[i].file;
-            error(MATCHES[i].lin, "`match` has no case for %s", t->tag);
-        }
     }
 }
 
@@ -1998,7 +1978,7 @@ static Exp prim (Type* want) {
         Var*  v   = match_var();
         int   old = NVARS;
         char* set = it_new(expr(NULL), lin);
-        Match m   = match(v, lin);
+        Match m   = match(v);
         expect("{");
         Exp e = ifs(want, &m);
         NVARS = old;
@@ -3529,9 +3509,6 @@ static void type_fields (Type* t) {
         if (w && !compound(f)) {
             error(lin, "field of type %s has no word", f->tag);
         }
-        if (t->up && type_index(f)<NTYPES && type_index(f)>type_index(t->root)) {
-            error(lin, "type %s must be declared before %s", f->tag, t->root->tag);
-        }
         char* def = NULL;
         if (accept("=")) {              // a constant: sees no variable
             if ((w=='v' || w=='r') && !is("nil")) {
@@ -3581,9 +3558,6 @@ static void type_body (Type* t, int lin) {
             error(lin, "%s already has a value of type %s", t->up->tag, t->up->alias->tag);
         }
         if (accept("[")) {
-            if (inner && !t->root->comp && t->root->size) {
-                error(lin, "type %s has no record", t->root->tag);
-            }
             t->kind = RECORD;
             if (inner) {
                 t->root->comp = true;
@@ -3671,9 +3645,6 @@ static void type_body (Type* t, int lin) {
         }
         val = TYPES[i]->val;
     }
-    if (!inner) {
-        t->size = 1;                    // closed
-    }
 }
 
 // type :pin = [n :int, v :bool]    a record
@@ -3682,7 +3653,6 @@ static void type_body (Type* t, int lin) {
 // type :Layer = `Pico_Layer*`      a type of C, opaque
 // type :draw                       an event with no value
 // type :output as `:int OUTPUT`    a tag with a value
-// type :Shape.Tri = [n :int]       another subtype
 static void stmt_type (void) {
     outermost("type");
     int   lin = T0.lin;
@@ -3690,14 +3660,8 @@ static void stmt_type (void) {
     if (type_find(tag) || !strcmp(tag,":never")) {
         error(lin, "type %s is already declared", tag);
     }
-    char* dot = strrchr(tag, '.');
-    Type* up  = dot ? type_find(slice(tag,dot)) : NULL;
-    if (up) {
-        if (up->root == NULL) {
-            error(lin, "type %s has no subtypes : expected `type %s ... { }`", up->tag, up->tag);
-        }
-        type_sub(up, tag, lin);
-        return;
+    if (strchr(tag, '.')) {
+        error(lin, "subtype %s must be inside the `{ ... }` of its parent", tag);
     }
     Type* t = calloc(1, sizeof(Type));
     *t = (Type) { .tag=tag, .kind=EMPTY, .evt=true, .path="" };
@@ -4258,7 +4222,7 @@ static int stmt_one (int trl) {
         if (set) {
             out("%s;", set);
         }
-        Match m = match(v, lin);
+        Match m = match(v);
         int   k = stmt_ifs(trl, tail, &m);
         NVARS = old;
         return (k > n) ? k : n;
@@ -4939,7 +4903,6 @@ int main (int argc, char** argv) {
     }
     ENV = 0;
     file(prog);
-    matches_end();
     if (c) {
         generate(stdout, n);
         return 0;

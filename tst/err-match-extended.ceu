@@ -1,5 +1,0 @@
-;;! line 4 : `match` has no case for :S.C
-type :S = [] { :A ; :B }
-own s :S = :S.A []
-match s { :A => tst.int(1) ; :B => tst.int(1) }
-type :S.C = []

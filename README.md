@@ -64,9 +64,8 @@ What is implemented:
 - expressions, with the precedences and the arithmetic of C; `if c => a => b`
 - types `:int`, `:uint`, `:i8` to `:u64`, `:float`, `:f32`, `:f64`, `:bool`, `:bytes`, and the ones of `type`
 - `:char` and `:byte`, which are `:u8`
-- `type :Shape = [x :int, y :int = 0] { :Circle = [r :int] ; ... }`, and, from outside,
-  `type :Shape.Tri = [...]`: subtypes with fields, and defaults; `await :Shape` awakes with
-  any subtype
+- `type :Shape = [x :int, y :int = 0] { :Circle = [r :int] ; ... }`: subtypes with fields,
+  and defaults; `await :Shape` awakes with any subtype
 - `type :pin = :bool { :2 as 2 ; :3 }`: a value that is not a record, and external values
 - `type :clock = :int`, a new type: reads as an `:int`, and `:clock n` is the opposite
 - conversions, `:int v`, `:int pin`

@@ -21,8 +21,8 @@ type :Shape = [x :int, y :int = 0] {
         :Small
     }
     :Rect = [w :int, h :int]
+    :Tri = [own p :Pos = ['!', x=9]]
 }
-type :Shape.Tri = [own p :Pos = ['!', x=9]]
 type :Dir {
     :Up as 10
     :Down
