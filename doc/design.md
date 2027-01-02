@@ -569,6 +569,7 @@ and every use reads the same, with no `&`, `*`, or `->`.
 | 103 | Level of a returned reference | the result of `-> val :T` counts as a local of the block of the caller, whatever the function refers to: to keep it in an outer place, a `copy` is written | new (not the lifetimes of Rust) | decided |
 | 104 | Who measures the time | the environment: `env.sleep(dt)` returns the time that passed (`micros()` on Arduino), and the runtime emits it; the runtime has no clock of its own | Atmos (`sleep` that returns the elapsed time) | decided |
 | 106 | Steps of the loop | two, each optional, with the time between them: `env.sleep`, `env.step.pre` (the input), the time, `env.step.pos` (`:draw` in pico) | Atmos (`step.pre` and `step.pos`) | decided |
+| 107 | Value of an event | what an `await` or a `loop on` receives is a reference to the value of the `emit`, valid until the next `await` of the receiver: the `emit` waits for the reactions, so the value stays in the memory of the emitter, with no copy and no counting; to keep it, a `copy` is written | Céu (a pointer does not cross an `await`) | decided |
 
 # Open
 
