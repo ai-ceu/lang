@@ -1,0 +1,4 @@
+;;! line 3 : unexpected `return` inside `spawn
+task T () -> :nil {
+    spawn { return }
+}

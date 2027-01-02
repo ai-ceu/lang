@@ -1,0 +1,53 @@
+;; Events of a hierarchy, and types made of another.
+;;>    0 str any
+;;>    0 str mouse
+;;>    0 int 3
+;;>    0 str any
+;;>    0 str wheel
+;;>    0 int 10
+;;>    0 str any
+;;>    0 str quit
+;;>    0 str any
+;;>    0 str mouse
+;;>    0 str dyn
+;;>    0 int 7
+;;>    0 int 65
+;;>    0 int 12
+;;>    0 str chr
+type :Event {
+    :mouse { :dn = [x :int] ; :mv = [x :int, y :int] }
+    :wheel = :int
+    :quit
+}
+type :ms = :int
+type :chr = :char
+par {
+    loop on :Event { tst.str("any") }
+} with {
+    loop on :Event.mouse { tst.str("mouse") }
+} with {
+    loop e on :Event.mouse.dn { tst.int(e.x) }
+} with {
+    loop e on :Event.wheel { tst.str("wheel") ; tst.int(e) }
+} with {
+    loop on :Event.quit { tst.str("quit") }
+} with {
+    loop e on :ms { tst.str("dyn") ; tst.int(e) }
+} with {
+    val c = await :chr
+    tst.int(:int c)
+    var n = :ms 5
+    set n += 1
+    val m = n*2
+    tst.int(m)
+    tst.str(if c == 'A' => "chr" => "no")
+} with {
+    emit :Event.mouse.dn [x=3]
+    emit :Event.wheel 5+5
+    emit :Event.quit
+    own e :Event = :Event.mouse.mv [x=1, y=2]
+    emit :Event e
+    emit :ms 7
+    emit :chr 'A'
+    await :never
+}

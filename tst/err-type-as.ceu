@@ -1,0 +1,3 @@
+;;! line 3 : invalid conversion : :D.X to :int
+type :D { :X ; :Y as 1 }
+tst.int(:int :D.X)

@@ -1,0 +1,5 @@
+;;! line 3 : `::done::` must be the end of a task
+task T () -> :nil {
+    ::done::
+    tst.int(1)
+}

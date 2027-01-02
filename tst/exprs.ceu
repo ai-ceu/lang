@@ -25,5 +25,5 @@ tst.pos &['!',
 ]
 tst.int <-- tst.add(10) <-- 20
 tst.float(math.pi)
-val t = :key.up
+val t = :off
 tst.int(t)

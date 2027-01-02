@@ -1,0 +1,3 @@
+;;! line 3 : type :A has no subtypes : expected
+type :A = [x :int]
+type :A.B = [y :int]

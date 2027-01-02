@@ -1,4 +1,5 @@
 ;;>  600 int 2
-loop b on :btn.2 &[v=true] {
+loop b on :btn.2 {
+    until !b
     tst.int(:int b)
 }

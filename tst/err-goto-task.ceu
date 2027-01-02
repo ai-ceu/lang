@@ -1,0 +1,6 @@
+;;! line 4 : label ::x:: is not in this block
+task T () -> :nil {
+    tst.int(1)
+    goto ::x::
+}
+::x::

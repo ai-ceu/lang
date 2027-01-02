@@ -1,0 +1,67 @@
+;; Subtypes with fields, defaults, and `match`.
+;;>    0 int 314
+;;>    0 int 12
+;;>    0 int 0
+;;>    0 int 9
+;;>    0 str circle 1
+;;>    0 str big 1 7
+;;>    0 str rect 3 4
+;;>    0 str other 2
+;;>    0 str copy
+;;>    0 int 5
+;;>    0 int 8
+;;>    0 str up
+;;>    0 int 11
+;;>    0 int 20
+;;>    0 int 1
+;;>    0 str not up
+type :Shape = [x :int, y :int = 0] {
+    :Circle = [r :int] {
+        :Big = [z :int = 7]
+    }
+    :Rect = [w :int, h :int]
+}
+type :Shape.Tri = [own p :Pos = ['!', x=9]]
+type :Dir as 1 {
+    :Up as 10
+    :Down
+    :Side as 20 { :L as 30 ; :R as 21 }
+}
+func area (val s :Shape) -> :int {
+    match s {
+        :Circle => 314 * s.r
+        :Rect   => s.w * s.h
+        else    => 0
+    }
+}
+func show (val s :Shape) -> :nil {
+    match s {
+        :Circle.Big => { val r = s.r ; val z = s.z ; `printf("%4ld str big %ld %ld\n", tst_ms, $r, $z)` }
+        :Shape.Circle => { val r = s.r ; `printf("%4ld str circle %ld\n", tst_ms, $r)` }
+        :Rect => { val w = s.w ; val h = s.h ; `printf("%4ld str rect %ld %ld\n", tst_ms, $w, $h)` }
+        :Shape => { val x = s.x ; `printf("%4ld str other %ld\n", tst_ms, $x)` }
+    }
+}
+own c = :Shape.Circle [x=1, r=1]
+tst.int(area(c))
+tst.int(area(:Shape.Rect [1, 2, 3, 4]))
+own t :Shape = :Shape.Tri [x=2]
+tst.int(area(t))
+tst.int(match t { :Tri => t.p.x ; else => 0 })
+show(c)
+show(:Shape.Circle.Big [x=1, r=1])
+show(:Shape.Rect [x=1, w=3, h=4])
+show(t)
+set t = copy(c)
+match t { :Circle => tst.str("copy") ; else => tst.str("no") }
+set c.r = 5
+tst.int(c.r)
+own q :Shape = if c.r > 1 => :Shape [x=8] => :Shape.Rect [x=1, w=1, h=1]
+tst.int(q.x)
+val d = :Dir.Up
+if d == :Dir.Up { tst.str("up") }
+tst.int(:int :Dir.Down)
+val s :Dir = :Dir.Side
+tst.int(:int s)
+tst.int(:int :Dir)
+if :Dir.Side.R == d { tst.str("no") } else { tst.str("not up") }

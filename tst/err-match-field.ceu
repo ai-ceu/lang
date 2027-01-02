@@ -1,0 +1,4 @@
+;;! line 4 : type :S.A has no field 'y'
+type :S = [] { :A = [x :int] ; :B = [y :int] }
+own s :S = :S.B [1]
+val n = match s { :A => s.y ; else => 0 }

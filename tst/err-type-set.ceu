@@ -1,0 +1,5 @@
+;;! line 5 : invalid operation : :S.A +=
+type :S = :int { :A as 1 }
+
+var s = :S.A 10
+set s += 1

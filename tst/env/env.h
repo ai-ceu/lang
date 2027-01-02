@@ -19,7 +19,7 @@ static bool tst_step (void) {
     ceu_emit(EVT_tick, &us);
     Ceu_key e = { i%3, i%2 };
     ceu_emit(EVT_key, &e);
-#define BTN(evt,n) if (n == 2-i%2) { Ceu_btn b = { n, i<4 }; ceu_emit(evt, &b); }
+#define BTN(evt,n) if (n == 2-i%2) { Ceu_btn b = { evt, i<4 }; ceu_emit(evt, &b); }
     CEU_AWAITS_btn(BTN)
     return i == 7;
 }

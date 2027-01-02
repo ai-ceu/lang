@@ -1,0 +1,4 @@
+;;! line 4 : case :A.B is never reached
+type :S = [] { :A { :B } }
+own s :S = []
+match s { :A => tst.int(1) ; :A.B => tst.int(2) ; else => tst.int(3) }

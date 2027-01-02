@@ -1,0 +1,4 @@
+;;! line 3 : `break` must be in a loop
+loop {
+    spawn { break }
+}

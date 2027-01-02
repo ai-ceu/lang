@@ -26,7 +26,7 @@ tst.pos(p)
 own  s :Seg = [n=5, a=['!', x=7]]
 tst.pos(s.a)
 tst.int((s.n + 5) + s.n)
-val  t :time = 15 * 1s
+val  t = :time (15 * 1s)
 tst.int(t)
 tst.int(- -3)
 ```

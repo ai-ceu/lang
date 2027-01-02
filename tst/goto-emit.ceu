@@ -1,0 +1,57 @@
+;; `goto` with `emit`: out of nested `par` and `spawn`, while they start or not.
+;;>    0 str x
+;;>    0 str out
+;;>    0 str y
+;;>    0 str z
+;;>    0 str w
+;;>    0 str round 1
+;;>    0 str round 2
+;;>    0 str end
+type :x
+type :y
+par {
+    await :x
+    tst.str("x")
+    goto ::out::
+} with {
+    par :any {
+        loop on :y { tst.str("no y") }
+    } with {
+        emit :x
+        tst.str("no 1")
+    }
+}
+::out::
+tst.str("out")
+spawn {
+    await :y
+    tst.str("y")
+    goto ::z::
+}
+emit :y
+tst.str("no 2")
+::z::
+tst.str("z")
+spawn {
+    spawn {
+        emit :x
+        goto ::w::
+    }
+    tst.str("no 3")
+}
+tst.str("no 4")
+::w::
+tst.str("w")
+var n = 0
+::top::
+set n += 1
+spawn {
+    await :y
+    if n == 1 { goto ::top:: }
+    goto ::end::
+}
+if n == 1 => tst.str("round 1") => tst.str("round 2")
+emit :y
+tst.str("no 5")
+::end::
+tst.str("end")

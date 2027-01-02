@@ -1,0 +1,5 @@
+;;! line 2 : label ::x:: is not in this block
+goto ::x::
+if true {
+    ::x::
+}

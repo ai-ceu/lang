@@ -497,6 +497,8 @@ with no change.
 | 171 | `::done::`           | reserved: the end of the task, so that `goto ::done::` terminates it    | Atmos                                    | decided |
 | 172 | Test of a label      | `t ?? ::x::` holds while the task `t` is at the label `::x::`; the task keeps its current label in one byte, written when it crosses a label, and only a task with labels has this byte | Atmos | decided |
 | 173 | Variable of `loop b in birds` | valid until the end of the body of the loop, also after an `emit`, since the slot of a task that terminates is not taken again in the reaction (117); an exception to 151, which holds for the other references | new | decided |
+| 180 | Target of a `goto` | a label of the same block, or of one outside it, and never inside another; to jump back aborts the tasks that the block started after the label; labels are also allowed outside a task | new | provisional |
+| 181 | `return` and `break` in `spawn { ... }` | cannot leave it; only a `goto` does | new | provisional |
 
 # Arduino: pins as tags
 
@@ -511,7 +513,7 @@ arduino.pin.mode(:pin.13, :output)
 arduino.digital.write(:pin.13) <-- arduino.digital.read(:pin.2)
 
 loop e on :pin.2 {
-    arduino.digital.write(:pin.13, e.v)
+    arduino.digital.write(:pin.13, e)
 }
 ```
 
@@ -533,8 +535,8 @@ button 01 (which remains for a pin chosen at run time, 88).
 |----|----------------------|--------------------------------------------------------------------------|------------------------------------------|-------------|
 | 107 | Mode of a pin, with a tag | still explicit (43), `arduino.pin.mode(:pin.13, :output)`, and not inferred from the writes and awaits of the program | Arduino (`pinMode`) | decided |
 | 108 | Pin as a parameter   | the tag as a value, of type `:pin`: `task Blink (pin :pin, dt :int)` and `spawn Blink(:pin.11, 1s)`, not a number; inside the task the pin is only known at run time | Atmos (a tag is a value), 14 and 33 (a tag is a type, with subtypes) | decided |
-| 109 | Number of a pin      | declared by the environment, one list per board, in the type: `type :pin = [v :bool] { :13 as 13 ... }`; a pin that the board does not have is a compile error; `as` or `=` is to be decided with the syntax of `data` | Céu (`as`, 37) | decided |
-| 121 | Number of a pin at run time | a value of `:pin` holds the declared number, which `:int pin` gives (37, 105) and a native body reads as `$pin.tag`; with `loop e on :pin`, `:int e` is the pin that changed, since the pattern `[n=2]` of 88 has no field `n` in 109 | new | provisional |
+| 109 | Number of a pin      | declared by the environment, one list per board, in the type: `type :pin = :bool { :13 as 13 ... }` (146); a pin that the board does not have is a compile error; `as` or `=` is to be decided with the syntax of `data` | Céu (`as`, 37) | decided |
+| 121 | Number of a pin at run time | a value of `:pin` holds the declared number, which `:int pin` gives (37, 105), also to a native body, `val n = :int pin`; with `loop e on :pin`, `:int e` is the pin that changed, since the pattern `[n=2]` of 88 has no field `n` in 109 | new | provisional |
 
 # Environments
 
@@ -711,6 +713,12 @@ A type is extended from outside with its whole name,
 | 163 | Type of a character | `:char` and `:byte` are two names of the same type, `:u8`, with no conversion between them: `:char` for a text, `:char[]`, and `:byte` for raw data, `buf :byte[64]`; `'%'` is a `:char`, not an `int` (replaces that part of 75, and the `:bytes` of 69) | C (`char`, `uint8_t`), Go (`byte` is `uint8`), Céu (`byte`) | decided |
 | 164 | Test of a subtype | `match s { :Circle => ... ; :Rect => ... ; else => ... }`, with a head and a tag in each case, as in Atmos (the `ifs` of 83 has no head, only conditions); inside a case, the value has that subtype, so that `s.r` is checked at compile time; the operator `is` may also exist, for a single test | Atmos (`match`, `is`), dceu | decided |
 | 165 | Cases of a `match` | over a type, they must cover all of its subtypes: a missing case with no `else` is a compile error, so that a new subtype points to every `match` that forgot it; since the parent may be instantiated (129), to cover all requires a case for it or an `else` | new (as the `match` of Rust); not Atmos (`nil`) | decided |
+| 174 | Head of a `match` | a variable, `match s { ... }`, which has the type of the case inside it; a tag may omit the one of the head, `:Circle` or `:Shape.Circle`; the cases are only tags | new | provisional |
+| 175 | Extension of a type from outside | `type :Shape.Tri = [...]` (35) requires that `:Shape` is declared with `{ ... }`, which may be empty, since a type with no subtypes has no tag in C | new | provisional |
+| 176 | Kind of a hierarchy | if any type of a hierarchy is a record, its values are compound, with `own` and `val`; otherwise they are basic, as `:pin` and `:Dir`, and, with no payload, may be compared, `d == :Dir.Up` | new | provisional |
+| 177 | Tag with a payload, alone | `:pin.13` is a value of `:pin` whose payload is zero, as in `arduino.digital.write(:pin.13, v)` | new | provisional |
+| 178 | Literal and a new type | a literal adapts to `:clock`, `val t :clock = 10` and `set t += 1`, and any other `:int` is explicit, `:clock n` | Go (constants) | provisional |
+| 179 | Conversion to the external value | an error if a subtype with no subtypes of its own has no value; the value of a parent with no `as` is undefined | new | provisional |
 
 # Tuples
 

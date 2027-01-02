@@ -47,6 +47,9 @@ What is implemented:
 - `loop`, `loop v on :evt &[...]`, `loop on 1s`, `loop i in (1, 6)`
 - `until`, `while`, `break`, also from inside a `par`
 - `if c { ... } else { ... }`, `ifs { c => ... ; else => ... }`
+- `match s { :Circle => ... ; else => ... }`, over the subtypes of a variable, which has
+  that type inside the case
+- `spawn { ... }`, labels `::x::`, `goto ::x::`, `goto ::done::`, and `t ?? ::x::`
 - `s where { x = ... }` after a statement
 - `await 1s`, `await :evt &[...]`, `await :never`
 - `own p = [...]` has the memory of a record, `val q = p` and `var q = p` refer to it,
@@ -55,8 +58,12 @@ What is implemented:
   lost, is an error (`own` of an opaque value, only in the outermost block)
 - expressions, with the precedences and the arithmetic of C; `if c => a => b`
 - types `:int`, `:uint`, `:i8` to `:u64`, `:float`, `:f32`, `:f64`, `:bool`, `:bytes`, and the ones of `type`
-- subtypes with a value, `type :pin = [v :bool] { :2 as 2 ; ... }`: `:pin.2` as a
-  value, and `await :pin.2` or `await :pin`
+- `:char` and `:byte`, which are `:u8`
+- `type :Shape = [x :int, y :int = 0] { :Circle = [r :int] ; ... }`, and, from outside,
+  `type :Shape.Tri = [...]`: subtypes with fields, and defaults; `await :Shape` awakes with
+  any subtype
+- `type :pin = :bool { :2 as 2 ; :3 }`: a value that is not a record, and external values
+- `type :clock = :int`, a new type: reads as an `:int`, and `:clock n` is the opposite
 - conversions, `:int v`, `:int pin`
 - `type`, native literals, and `func`, with a body in Ceu or native
 - `func :control f (b :Bird) -> ...`, which may have `emit` and `spawn @ts T()`
@@ -71,6 +78,8 @@ What is implemented:
 - A trail is an event, a label, and a timer, in a static vector. Timers are
   compiled only if the program uses them.
 - Each variable is `static`, and each `func` is a `static` function of C.
+- A type with subtypes is a `struct` with a tag and a `union`. The tag is the number of
+  the event, and a type comes just before its subtypes, so a test is an interval.
 - Types are checked by the compiler. An error inside a native literal comes
   from gcc, in the line of the `.ceu`.
 
@@ -97,7 +106,7 @@ Arduino Uno, `-Os`, in bytes of ROM / RAM:
 |-----------|-----------|-----------|---------------|
 | blink-01  | 1058 / 9  | 1174 / 19 | 1618 / 34     |
 | blink-02  | 1104 / 30 | 1430 / 31 | 1988 / 48     |
-| blink-04  | -         | 1374 / 58 | 3046 / 114    |
+| blink-04  | -         | 1380 / 58 | 3046 / 114    |
 | button-01 | 942 / 9   | 1090 / 16 | 1290 / 24     |
 
 blink-04 is blink-02 with a task.

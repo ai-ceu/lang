@@ -1,0 +1,4 @@
+;;! line 4 : expected type :ms : have :int
+type :ms = :int
+val n = 1
+val m :ms = n

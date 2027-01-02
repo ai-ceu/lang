@@ -1,0 +1,2 @@
+;;! line 2 : `goto ::done::` must be in a task of type :nil
+goto ::done::

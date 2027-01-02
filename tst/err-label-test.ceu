@@ -1,0 +1,6 @@
+;;! line 5 : task 'T' has no label ::x::
+task T () -> :nil { ::y:: ; await 1s }
+pool ts :T[2]
+loop t in ts {
+    if t ?? ::x:: { tst.int(1) }
+}

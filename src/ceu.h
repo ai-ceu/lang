@@ -56,12 +56,15 @@ typedef uint8_t  Ceu_Trl;
 #define CEU_FREE ((Ceu_Trl) -1)
 #define CEU_DEAD ((Ceu_Trl) -2)
 
+// Is a value of the type `T`, or of a subtype?
+#define CEU_IS(tag,T) ((tag)>=EVT_##T && (tag)<=EVT_##T+CEU_SUBS_##T)
+
 static void*     ceu_val;       // value of the current event
 
 // Generated: runs from `lbl` until the trail awaits or terminates.
 static void ceu_go (int lbl);
 #ifdef CEU_SUPER
-static int ceu_super (int evt);     // :pin.2  -->  :pin
+static int ceu_subs (int evt);      // number of subtypes, which come after it
 #endif
 #ifdef CEU_TASKS
 static void ceu_go_task (void* self, int lbl);
@@ -247,15 +250,14 @@ static void ceu_run (void) {
 // Marks the ones of the `n` trails from `trl` that await `evt`.
 static void ceu_mark (int evt, int trl, int n) {
     for (int i=trl; i<trl+n; i++) {
-        if (ceu_trails[i].evt == evt) {
-            ceu_trails[i].evt = EVT_AWAKE;
-        }
+        int e = ceu_trails[i].evt;
 #ifdef CEU_SUPER
-        int sup = ceu_super(evt);
-        if (sup!=EVT_NONE && ceu_trails[i].evt==sup) {
+        if (e<=evt && evt<=e+ceu_subs(e)) {
+#else
+        if (e == evt) {
+#endif
             ceu_trails[i].evt = EVT_AWAKE;
         }
-#endif
     }
 }
 

@@ -1,0 +1,80 @@
+;; `spawn { ... }`, labels, `goto`, and `t ?? ::x::`.
+;;>    0 str start
+;;>    0 str now
+;;>    0 str dead
+;;>    0 int 1
+;;>    0 str again
+;;>    0 str again
+;;>    0 str again
+;;>    0 str main
+;;>    0 int 10
+;;>    0 int 10
+;;>  300 int 10
+;;>  300 str tick
+;;>  600 str hit
+;;>  600 int 1
+;;>  600 str tick
+;;>  900 str over
+;;> 1200 str end
+type :hit
+task A () -> :nil {             ;; leaves the `par` while it starts
+    tst.str("start")
+    par {
+        tst.str("now")
+        goto ::dead::
+    } with {
+        tst.str("no 1")
+    }
+    ::dead::
+    tst.str("dead")
+    if true { goto ::done:: }
+    tst.str("no 2")
+}
+await A()
+tst.int(1)
+
+var n = 0
+::again::
+spawn {
+    await :never
+}
+tst.str("again")
+set n += 1
+if n < 3 { goto ::again:: }
+tst.str("main")
+
+task T () -> :nil {
+    spawn {
+        loop on :tick { tst.str("tick") }
+    }
+    ::a::
+    par {
+        await :hit
+        goto ::b::
+    } with {
+        loop {
+            await :never
+        }
+    }
+    ::b::
+    tst.str("hit")
+    await 300ms
+    ::done::
+}
+pool ts :T[2]
+func at (t :T) -> :int { ifs { t ?? ::a:: => 10 ; t ?? ::b:: => 1 ; else => 0 } }
+spawn @ts T()
+loop t in ts { tst.int(at(t)) ; tst.int(at(t)) }
+spawn {
+    await 250ms
+    loop t in ts { tst.int(at(t)) }
+    await 300ms
+    emit :hit
+    loop t in ts { tst.int(at(t)) }
+    await :never
+}
+await 900ms
+tst.str("over")
+loop t in ts { tst.str("no 3") }
+await 300ms
+tst.str("end")

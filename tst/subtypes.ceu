@@ -28,7 +28,7 @@ tst.int(:int far)
 par {
     loop b on :btn {        ;; any subtype
         tst.btn(b)
-        tst.int(if b.v => :int b => 10 * :int b)
+        tst.int(if b => :int b => 10 * :int b)
     }
 } with {
     loop {                  ;; only one
