@@ -4,6 +4,7 @@
 //  - CEU_TASKS:  only if the program has tasks
 //  - CEU_HEAP:   only if it has a pool with no limit
 //  - CEU_AWAIT_TASK: only if it awaits a task (`await T()`)
+//  - CEU_SUPER:  only if it awaits an event with subtypes (`await :pin`)
 
 #include <stdint.h>
 #include <stdbool.h>
@@ -42,6 +43,9 @@ static void*     ceu_val;       // value of the current event
 
 // Generated: runs from `lbl` until the trail awaits or terminates.
 static void ceu_go (int lbl);
+#ifdef CEU_SUPER
+static int ceu_super (int evt);     // :pin.2  -->  :pin
+#endif
 #ifdef CEU_TASKS
 static void ceu_go_task (void* self, int lbl);
 
@@ -176,6 +180,12 @@ static void ceu_emit (int evt, void* val) {
         if (ceu_trails[i].evt == evt) {
             ceu_trails[i].evt = EVT_AWAKE;
         }
+#ifdef CEU_SUPER
+        int sup = ceu_super(evt);
+        if (sup!=EVT_NONE && ceu_trails[i].evt==sup) {
+            ceu_trails[i].evt = EVT_AWAKE;
+        }
+#endif
     }
     ceu_run();
 }

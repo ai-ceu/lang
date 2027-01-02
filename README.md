@@ -29,6 +29,9 @@ What is implemented:
 - `val`, `var`, `own` (only in the outermost block), `set`
 - expressions, with the precedences and the arithmetic of C; `if c => a => b`
 - types `:int`, `:uint`, `:i8` to `:u64`, `:float`, `:f32`, `:f64`, `:bool`, `:bytes`, and the ones of `data`
+- subtypes with a value, `data :pin = [v :bool] { :2 as 2 ; ... }`: `:pin.2` as a
+  value, and `await :pin.2` or `await :pin`
+- conversions, `:int v`, `:int pin`
 - `data`, native literals, and `func`, with a body in Ceu or native
 - calls, pipes `<-` and `<--`, and records where a type is expected
 - `import math`
@@ -51,6 +54,10 @@ What is implemented:
   A pool with no limit is a list in the heap, and the vector of trails grows;
   this code is compiled only if the program has such a pool.
 
+The generated C tells the environment which events the program awaits
+(`CEU_AWAIT_pin_2`, and the list `CEU_AWAITS_pin(F)`), so that it only generates
+these.
+
 `src/ceu.h` is the runtime: an event marks the trails that await it, and then
 runs them in order.
 
@@ -58,9 +65,9 @@ Arduino Uno, `-Os`, in bytes of ROM / RAM:
 
 |           | C by hand | Ceu       | Céu, Oct 2013 |
 |-----------|-----------|-----------|---------------|
-| blink-01  | 1058 / 9  | 1266 / 19 | 1618 / 34     |
-| blink-02  | 1104 / 30 | 1534 / 31 | 1988 / 48     |
-| blink-04  | -         | 1508 / 64 | 3046 / 114    |
-| button-01 | 942 / 9   | 1430 / 26 | 1290 / 24     |
+| blink-01  | 1058 / 9  | 1254 / 19 | 1618 / 34     |
+| blink-02  | 1104 / 30 | 1528 / 31 | 1988 / 48     |
+| blink-04  | -         | 1472 / 58 | 3046 / 114    |
+| button-01 | 942 / 9   | 1122 / 16 | 1290 / 24     |
 
 blink-04 is blink-02 with a task.

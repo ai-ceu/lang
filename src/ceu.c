@@ -88,6 +88,8 @@ static void next (void) {
             P++;
         } else if (P[0]==';' && P[1]==';') {
             while (*P && *P!='\n') P++;
+        } else if (*P == ';') {                 // as a new line
+            P++; nl = true;
         } else {
             break;
         }
@@ -100,9 +102,9 @@ static void next (void) {
     } else if (isalpha((unsigned char)*P) || *P=='_') {
         while (isalnum((unsigned char)*P) || *P=='_') P++;
         tk = T_ID;
-    } else if (*P==':' && isalpha((unsigned char)P[1])) {
+    } else if (*P==':' && isalnum((unsigned char)P[1])) {
         P++;
-        while (isalnum((unsigned char)*P) || *P=='_' || (*P=='.' && isalpha((unsigned char)P[1]))) P++;
+        while (isalnum((unsigned char)*P) || *P=='_' || (*P=='.' && isalnum((unsigned char)P[1]))) P++;
         tk = T_TAG;
     } else if (isdigit((unsigned char)*P)) {
         long n = strtol(P, &P, 10);
@@ -221,12 +223,14 @@ typedef struct { char* id; Type* type; } Field;
 struct Type {
     char*  tag;         // :int  :pin
     char*  c;           // its name in C: long  Ceu_pin     NULL: has no value
-    enum { PRIM, RECORD, OPAQUE, ALIAS, EMPTY, CONST, POOL } kind;
-    Type*  alias;       // ALIAS, CONST: the actual type
-    char*  val;         // CONST: the value in C
+    enum { PRIM, RECORD, OPAQUE, ALIAS, EMPTY, CONST, SUB, POOL } kind;
+    Type*  alias;       // ALIAS, CONST: the actual type    SUB: its supertype
+    char*  val;         // CONST, SUB: the value in C
     Field  fs[32];      // RECORD
     int    n;
+    int    subs;        //         of subtypes, which come after it in TYPES
     bool   evt;
+    bool   used;        // event that the program awaits
     char   num;         // number: 'i', 'u', 'f'
     int    min, max;    //  its bits, which may depend on the target
     struct Task* task;  // POOL: of its elements
@@ -679,8 +683,18 @@ static Exp prim (Type* want) {
             if (t && t->kind==RECORD && !T1.nl && (is("[") || is("&"))) {
                 return record(t);           // :Pos [x=10]
             }
-            if (t && t->num && !T1.nl) {    // :int v   :int (10/3)
+            if (t && t->kind==SUB) {        // :pin.13
+                Buf b = {0};
+                put(&b, "(%s) { .tag=%s }", t->alias->c, t->val);
+                return (Exp) { .s=b.s, .type=t->alias };
+            }
+            if (t && t->num && !T1.nl) {    // :int v   :int (10/3)   :int pin
                 Exp e = prim(NULL);
+                if (e.type->subs) {
+                    Buf b = {0};
+                    put(&b, "(%s) (%s).tag", t->c, e.s);
+                    return (Exp) { .s=b.s, .type=t };
+                }
                 if (!e.type->num) {
                     error(lin, "invalid conversion : %s to %s", e.type->tag, tag);
                 }
@@ -861,14 +875,20 @@ static char* trail (int trl) {
     return b.s;
 }
 
-// :pin  :mouse.button.dn
+// :pin  :pin.2  :mouse.button.dn
 static Type* event (void) {
     char* tag = expect_tk(T_TAG, "an event");
     Type* t = type_find(tag);
     if (t==NULL || !t->evt) {
         error(T0.lin, "event %s is not declared", tag);
     }
+    t->used = true;
     return t;
+}
+
+// The type of the value of an event.
+static Type* event_type (Type* evt) {
+    return (evt->kind==ALIAS || evt->kind==SUB) ? evt->alias : evt;
 }
 
 // &[n=2]  -->  evt->n != 2 || ...      NULL: no pattern
@@ -877,6 +897,7 @@ static char* pattern (Type* evt) {
         return NULL;
     }
     Buf b = {0};
+    evt = event_type(evt);
     accept("&");
     expect("[");
     do {
@@ -950,10 +971,11 @@ static int stmt_await (int trl, Exp* e) {
             TAB--;
             out("} while (%s);", pat);
         }
-        if (e && evt->c) {
+        Type* t = event_type(evt);
+        if (e && t->c) {
             Buf b = {0};
-            put(&b, "*(%s*)ceu_val", evt->c);
-            *e = (Exp) { .s=b.s, .type=evt->kind==ALIAS ? evt->alias : evt };
+            put(&b, "*(%s*)ceu_val", t->c);
+            *e = (Exp) { .s=b.s, .type=t };
         }
     } else if (T1.tk==T_ID && var_get(T1.s)==NULL && task_get(T1.s)) {
         // The trail after the ones of the task awaits its end, which comes
@@ -1063,11 +1085,12 @@ static int stmt_loop (int trl) {
             out("if (%s) continue;", pat);
         }
         if (id) {
-            if (evt->c == NULL) {
+            Type* t = event_type(evt);
+            if (t->c == NULL) {
                 error(lin, "event %s has no value", evt->tag);
             }
-            Var* v = var_new(id, false, evt->kind==ALIAS ? evt->alias : evt, lin);
-            out("%s = *(%s*)ceu_val;", v->c, evt->c);
+            Var* v = var_new(id, false, t, lin);
+            out("%s = *(%s*)ceu_val;", v->c, t->c);
         }
     } else {
         if (id) {
@@ -1429,7 +1452,42 @@ static void outermost (const char* s) {
     }
 }
 
+static void type_add (Type* t, int lin) {
+    if (NTYPES == 256) {
+        error(lin, "too many types");
+    }
+    TYPES[NTYPES++] = t;
+    if (t->evt) {
+        if (EVTS == 250) {
+            error(lin, "too many events");
+        }
+        put(&HEAD, "enum { EVT_%s = EVT_ENV+%d };\n", under(t->tag+1), EVTS++);
+    }
+}
+
+// { :2 as 2 ; :13 as 13 }      the subtypes `:pin.2` and `:pin.13`
+// Returns the type in C of the field `tag`, which has the value of one.
+static char* subs (Type* up) {
+    bool small = true;
+    while (!accept("}")) {
+        int   lin = T1.lin;
+        char* tag = cat(cat(up->tag,"."), expect_tk(T_TAG,"a tag")+1);
+        if (type_find(tag)) {
+            error(lin, "type %s is already declared", tag);
+        }
+        expect("as");
+        Exp e = expr_as(&TINT);
+        small = small && e.lit && e.s[0]!='-' && strtol(e.s,NULL,10)<256;
+        Type* t = calloc(1, sizeof(Type));
+        *t = (Type) { .tag=tag, .kind=SUB, .alias=up, .val=e.s, .evt=true };
+        type_add(t, lin);
+        up->subs++;
+    }
+    return small ? "uint8_t" : "long";
+}
+
 // data :pin = [n :int, v :bool]    a record
+// data :pin = [v :bool] { ... }    with subtypes
 // data :clock = :int               another name for a type
 // data :Layer = `Pico_Layer*`      a type of C, opaque
 // data :draw                       an event with no value
@@ -1457,8 +1515,8 @@ static void stmt_data (void) {
         t->c    = NULL;
     } else if (accept("[")) {
         t->kind = RECORD;
-        line(&HEAD, lin);
-        put(&HEAD, "typedef struct {");
+        Buf fs = {0};
+        put(&fs, "%s", "");
         do {
             if (t->n == 32) {
                 error(T1.lin, "too many fields");
@@ -1471,10 +1529,22 @@ static void stmt_data (void) {
             }
             Type* f = type();
             t->fs[t->n++] = (Field) { id, f };
-            put(&HEAD, " %s %s;", f->c, id);
+            put(&fs, " %s %s;", f->c, id);
         } while (accept(",") && !is("]"));
         expect("]");
-        put(&HEAD, " } %s;\n", c);
+        type_add(t, lin);
+        char* sub = NULL;
+        if (!T1.nl && accept("{")) {
+            for (int i=0; i<t->n; i++) {
+                if (!strcmp(t->fs[i].id, "tag")) {
+                    error(lin, "field 'tag' is reserved in a type with subtypes");
+                }
+            }
+            sub = subs(t);
+        }
+        line(&HEAD, lin);
+        put(&HEAD, "typedef struct {%s%s%s } %s;\n", sub ? " " : "", sub ? cat(sub," tag;") : "", fs.s, c);
+        return;
     } else if (T1.tk == T_NAT) {
         next();
         t->kind = OPAQUE;
@@ -1487,16 +1557,7 @@ static void stmt_data (void) {
         line(&HEAD, lin);
         put(&HEAD, "typedef %s %s;\n", t->alias->c, c);
     }
-    if (NTYPES == 256) {
-        error(lin, "too many types");
-    }
-    TYPES[NTYPES++] = t;
-    if (t->evt) {
-        if (EVTS == 256-3) {
-            error(lin, "too many events");
-        }
-        put(&HEAD, "enum { EVT_%s = EVT_ENV+%d };\n", under(tag+1), EVTS++);
-    }
+    type_add(t, lin);
 }
 
 // (y :float, speed :float)
@@ -1986,6 +2047,52 @@ static void file (const char* path) {
     FILE_ = old_file; P = old_p; LIN = old_lin; T0 = old_0; T1 = old_1;
 }
 
+// What the program awaits, so that the environment only generates these events:
+//  - CEU_AWAIT_pin_2
+//  - CEU_AWAITS_pin(F), a list F(EVT_pin_2,2) ...      if `:pin` has subtypes
+// To await `:pin` is to await all its subtypes.
+static void awaits (void) {
+    bool sup = false;
+    for (int i=0; i<NTYPES; i++) {
+        Type* t = TYPES[i];
+        if (t->used) {
+            printf("#define CEU_AWAIT_%s\n", under(t->tag+1));
+        }
+        if (t->subs) {
+            printf("#define CEU_AWAITS_%s(F)", under(t->tag+1));
+            for (int j=i+1; j<=i+t->subs; j++) {
+                if (t->used || TYPES[j]->used) {
+                    printf(" F(EVT_%s,%s)", under(TYPES[j]->tag+1), TYPES[j]->val);
+                }
+            }
+            printf("\n");
+            sup = sup || t->used;
+        }
+    }
+    if (sup) {
+        printf("#define CEU_SUPER\n");
+    }
+}
+
+// The supertype of an event, if the program awaits it.
+static void super (void) {
+    bool any = false;
+    for (int i=0; i<NTYPES; i++) {
+        Type* t = TYPES[i];
+        if (t->subs && t->used) {
+            if (!any) {
+                printf("static int ceu_super (int evt) {\n");
+            }
+            any = true;
+            char* c = under(t->tag + 1);
+            printf("    if (evt>EVT_%s && evt<=EVT_%s+%d) return EVT_%s;\n", c, c, t->subs, c);
+        }
+    }
+    if (any) {
+        printf("    return EVT_NONE;\n}\n\n");
+    }
+}
+
 int main (int argc, char** argv) {
     int n = 0;
     for (int i=1; i<argc; i++) {
@@ -2029,6 +2136,7 @@ int main (int argc, char** argv) {
         printf("#define CEU_AWAIT_TASK\n");
     }
     printf("#define CEU_TRAILS %d\n", TRAILS);
+    awaits();
     printf("#include \"ceu.h\"\n\n%s\n", HEAD.s ? HEAD.s : "");
     printf("%s\n", STRUCTS.s ? STRUCTS.s : "");
     printf("%s\n", DCLS.s ? DCLS.s : "");
@@ -2040,6 +2148,7 @@ int main (int argc, char** argv) {
         }
         printf("}\n\n");
     }
+    super();
     printf("static void ceu_go (int lbl) {\n    switch (lbl) {\n        case 0:\n            ;\n");
     printf("%s    }\n}\n", CODE.s ? CODE.s : "");
     return 0;

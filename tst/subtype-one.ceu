@@ -1,0 +1,4 @@
+;;>  600 int 2
+loop b on :btn.2 &[v=true] {
+    tst.int(:int b)
+}

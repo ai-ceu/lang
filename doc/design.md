@@ -460,7 +460,6 @@ spawn Blink(:pin.11, 1s)
 
 This replaces the numbers of 39 and 43, and the pattern of 46 and 47 in
 button 01 (which remains for a pin chosen at run time, 88).
-The files of the examples change when the compiler accepts these tags.
 
 ## Decisions
 
@@ -469,6 +468,7 @@ The files of the examples change when the compiler accepts these tags.
 | 107 | Mode of a pin, with a tag | still explicit (43), `arduino.pin.mode(:pin.13, :output)`, and not inferred from the writes and awaits of the program | Arduino (`pinMode`) | decided |
 | 108 | Pin as a parameter   | the tag as a value, of type `:pin`: `task Blink (pin :pin, dt :int)` and `spawn Blink(:pin.11, 1s)`, not a number; inside the task the pin is only known at run time | Atmos (a tag is a value), 14 and 33 (a tag is a type, with subtypes) | decided |
 | 109 | Number of a pin      | declared by the environment, one list per board, in the type: `data :pin = [v :bool] { :13 as 13 ... }`; a pin that the board does not have is a compile error; `as` or `=` is to be decided with the syntax of `data` | Céu (`as`, 37) | decided |
+| 120 | Number of a pin at run time | a value of `:pin` holds the declared number, which `:int pin` gives (37, 105) and a native body reads as `$pin.tag`; with `loop e on :pin`, `:int e` is the pin that changed, since the pattern `[n=2]` of 88 has no field `n` in 109 | new | provisional |
 
 # Environments
 

@@ -1,0 +1,38 @@
+;;>    0 btn 1
+;;>    0 btn 300
+;;>    0 int 300
+;;>  300 btn 1
+;;>  300 int 1
+;;>  600 btn 2
+;;>  600 int 2
+;;>  600 btn 2
+;;>  900 btn 1
+;;>  900 int 1
+;;> 1200 btn 2
+;;> 1200 int 20
+;;> 1200 btn 2
+;;> 1500 btn 1
+;;> 1500 int 10
+;;> 1800 btn 2
+;;> 1800 int 20
+;;> 1800 btn 2
+;;> 2100 btn 1
+;;> 2100 int 10
+task T (b :btn) -> :never {
+    tst.btn(b)
+    await :never
+}
+spawn T(:btn.1)
+val far = :btn.far ; tst.btn(far)
+tst.int(:int far)
+par {
+    loop b on :btn {        ;; any subtype
+        tst.btn(b)
+        tst.int(if b.v => :int b => 10 * :int b)
+    }
+} with {
+    loop {                  ;; only one
+        val b = await :btn.2
+        tst.btn(b)
+    }
+}

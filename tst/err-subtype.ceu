@@ -1,0 +1,2 @@
+;;! line 2 : event :btn.3 is not declared
+await :btn.3

@@ -1,6 +1,6 @@
 // Environment of the tests: no device, and a fixed sequence of events.
 //  - each output prints a line, with the current time
-//  - 2000ms in steps of 300ms, and a `:key` at each step
+//  - 2000ms in steps of 300ms, and a `:key` and a `:btn` at each step
 
 #include <stdio.h>
 
@@ -17,6 +17,8 @@ int main (void) {
         ceu_emit(EVT_tick, &us);
         Ceu_key e = { i%3, i%2 };
         ceu_emit(EVT_key, &e);
+#define BTN(evt,n) if (n == 2-i%2) { Ceu_btn b = { n, i<4 }; ceu_emit(evt, &b); }
+        CEU_AWAITS_btn(BTN)
     }
     return 0;
 }
