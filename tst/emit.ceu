@@ -1,0 +1,28 @@
+;;>    0 str a1
+;;>    0 str b1
+;;>    0 str after b
+;;>    0 str a2
+;;>    0 int 7
+;;>    0 str end
+type :a
+type :b
+type :v = [n :int]
+par {
+    await :a
+    tst.str("a1")
+    emit :b
+    tst.str("after b")
+} with {
+    await :a                    ;; waits for the inner reaction
+    tst.str("a2")
+} with {
+    await :b
+    tst.str("b1")
+} with {
+    val v = await :v
+    tst.int(v.n)
+} with {
+    emit :a
+    emit :v [n=7]
+    tst.str("end")
+}

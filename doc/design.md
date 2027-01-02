@@ -431,6 +431,10 @@ which is still to be written here.
 | 117 | Task that terminates in a pool | its slot is only released at the end of the reaction: until then a reference to it is valid memory, a `spawn` does not take the slot, and an iteration skips it; one more state in the mark of the slot and one pass over the pool, with no check in an access (see open 2) | new | decided |
 | 118 | `break` in nested loops | leaves only the innermost loop                                        | Atmos                                    | decided |
 | 119 | Value of a function in a declaration | `own dim = pico.get.image(...)`, with `-> own :Dim`: the new value is built in the memory of `dim` (96, 99) | new (after 92 to 100) | decided |
+| 123 | `emit` inside a reaction | runs at once, as a call: a trail that the outer event has already awakened, but that has not run, does not see the inner one; if the `emit` aborts the code that executes it, this code does not go on | Atmos (at once), new | provisional |
+| 124 | `emit` to a task | reaches the task, and the tasks and pools inside it; to a task that has terminated, it does nothing | Atmos, new | provisional |
+| 125 | `emit` with a value | `emit :key [n=1]`, and a global `emit :key` with no target | Atmos | provisional |
+| 126 | References to tasks | only the variable of `loop b in birds`, whose body has no `await`, and `task`; a variable with such a reference waits for open 2 | new | provisional |
 
 # Arduino: pins as tags
 

@@ -1,0 +1,22 @@
+;;>    0 pos p 1 2
+;;>  600 pos p 11 2
+;;>  600 int 11
+;;>  600 pos p 11 5
+type :x
+task T (x :int) -> :Pos -> :nil {
+    set pub = ['p', x=x, y=2]
+    tst.pos(pub)
+    await 500ms
+    set pub.x += 10
+    tst.pos(pub)
+    await :x
+    set pub.y = 5
+    tst.pos(pub)
+}
+pool ts :T[2]
+spawn @ts T(1)
+await 500ms
+loop t in ts {
+    tst.int(t.pub.x)
+    emit @t :x
+}

@@ -20,6 +20,9 @@ What is implemented:
 
 - `task T (...) -> :int`, `spawn T(...)`, and `val x = await T(...)`
 - `pool ts :T[5]` (fixed memory), `pool ts :T[]` (heap), and `spawn @ts T(...)`
+- `task T (...) -> :Pos -> :nil`, with a public value: `set pub = [...]`, `pub.x`, and
+  `t.pub.x` outside; `loop t in ts`
+- `emit :evt [...]`, `emit @t :evt`, and `emit @task :evt`
 - `par`, `par :any`, `par :all`, `watching :evt { ... }`
 - `loop`, `loop v on :evt &[...]`, `loop on 1s`, `loop i in (1, 6)`
 - `until`, `while`, `break`, also from inside a `par`
@@ -28,11 +31,11 @@ What is implemented:
 - `await 1s`, `await :evt &[...]`, `await :never`
 - `val`, `var`, `own` (only in the outermost block), `set`
 - expressions, with the precedences and the arithmetic of C; `if c => a => b`
-- types `:int`, `:uint`, `:i8` to `:u64`, `:float`, `:f32`, `:f64`, `:bool`, `:bytes`, and the ones of `data`
-- subtypes with a value, `data :pin = [v :bool] { :2 as 2 ; ... }`: `:pin.2` as a
+- types `:int`, `:uint`, `:i8` to `:u64`, `:float`, `:f32`, `:f64`, `:bool`, `:bytes`, and the ones of `type`
+- subtypes with a value, `type :pin = [v :bool] { :2 as 2 ; ... }`: `:pin.2` as a
   value, and `await :pin.2` or `await :pin`
 - conversions, `:int v`, `:int pin`
-- `data`, native literals, and `func`, with a body in Ceu or native
+- `type`, native literals, and `func`, with a body in Ceu or native
 - calls, pipes `<-` and `<--`, and records where a type is expected
 - `import math`
 
@@ -58,6 +61,9 @@ The generated C tells the environment which events the program awaits
 (`CEU_AWAIT_pin_2`, and the list `CEU_AWAITS_pin(F)`), so that it only generates
 these.
 
+- An `emit` runs the reaction inside it, as a call. It may abort the code that
+  emits, which tests this and returns. This is compiled only if there is an `emit`.
+
 `src/ceu.h` is the runtime: an event marks the trails that await it, and then
 runs them in order.
 
@@ -66,8 +72,8 @@ Arduino Uno, `-Os`, in bytes of ROM / RAM:
 |           | C by hand | Ceu       | Céu, Oct 2013 |
 |-----------|-----------|-----------|---------------|
 | blink-01  | 1058 / 9  | 1254 / 19 | 1618 / 34     |
-| blink-02  | 1104 / 30 | 1528 / 31 | 1988 / 48     |
-| blink-04  | -         | 1472 / 58 | 3046 / 114    |
+| blink-02  | 1104 / 30 | 1530 / 31 | 1988 / 48     |
+| blink-04  | -         | 1474 / 58 | 3046 / 114    |
 | button-01 | 942 / 9   | 1122 / 16 | 1290 / 24     |
 
 blink-04 is blink-02 with a task.

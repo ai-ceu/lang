@@ -4,6 +4,8 @@
 //  - CEU_TASKS:  only if the program has tasks
 //  - CEU_HEAP:   only if it has a pool with no limit
 //  - CEU_AWAIT_TASK: only if it awaits a task (`await T()`)
+//  - CEU_EMIT:   only if it has an `emit`
+//  - CEU_REFS:   only if it has references to tasks (`loop b in birds`)
 //  - CEU_SUPER:  only if it awaits an event with subtypes (`await :pin`)
 
 #include <stdint.h>
@@ -11,7 +13,19 @@
 #include <stddef.h>
 
 // Events: the ones of the environment start at EVT_ENV.
-enum { EVT_NONE, EVT_AWAKE, EVT_TIMER, EVT_POOL, EVT_TASK, EVT_ENV };
+enum { EVT_NONE, EVT_TIMER, EVT_POOL, EVT_TASK, EVT_BUSY, EVT_DEAD, EVT_ENV };
+
+// The trail is to run in the current reaction. An `emit` starts a reaction
+// inside another, whose trails have to wait, so each level has its own mark.
+#ifdef CEU_EMIT
+#include <stdlib.h>
+#define CEU_LVLS 16
+static uint8_t ceu_lvl;
+#define EVT_AWAKE (255-ceu_lvl)
+#else
+#define ceu_lvl 0
+#define EVT_AWAKE 255
+#endif
 
 typedef struct {
     uint8_t evt;    // event it awaits
@@ -37,7 +51,10 @@ static Ceu_Trail ceu_trails[CEU_TRAILS];
 typedef uint8_t  Ceu_Trl;
 #endif
 
-#define CEU_FREE ((Ceu_Trl) -1)     // `trl` of an instance that is not running
+// `trl` of an instance that is not running, or that terminated in the current
+// reaction: there may be references to it, and its memory is not reused yet.
+#define CEU_FREE ((Ceu_Trl) -1)
+#define CEU_DEAD ((Ceu_Trl) -2)
 
 static void*     ceu_val;       // value of the current event
 
@@ -58,6 +75,14 @@ typedef struct Ceu_Slot {       // the instance comes after it
     Ceu_Trl n;                  // number of trails
 } Ceu_Slot;
 static void ceu_pool_free (Ceu_Slot** pool);
+#ifdef CEU_EMIT
+static Ceu_Slot* ceu_trash;     // may be running: freed after the reaction
+#endif
+#ifdef CEU_REFS
+static void* ceu_item (Ceu_Slot* s) {
+    return s ? s+1 : NULL;
+}
+#endif
 #endif
 
 // The `n` trails from `trl` stop, and now belong to `self`: an instance that
@@ -78,6 +103,14 @@ static void ceu_stop (int trl, int n, void* self) {
     }
 }
 
+// A branch of a `par` leaves it while it starts the others: with an `emit`, the
+// one that starts may be running, and has to stop.
+#ifdef CEU_EMIT
+#define CEU_ABORT(trl,n,self) ceu_stop(trl,n,self)
+#else
+#define CEU_ABORT(trl,n,self)
+#endif
+
 #ifdef CEU_HEAP
 
 // The trail `trl` stands for the pool: when it stops, so do the instances.
@@ -92,7 +125,12 @@ static void ceu_pool_free (Ceu_Slot** pool) {
         Ceu_Slot* s = *pool;
         *pool = s->next;
         ceu_stop(s->trl, s->n, NULL);
+#ifdef CEU_EMIT
+        s->next = ceu_trash;
+        ceu_trash = s;
+#else
         free(s);
+#endif
     }
 }
 
@@ -155,6 +193,38 @@ static void ceu_end (int trl) {
 #define ceu_end(trl)
 #endif
 
+// An instance terminated, and its memory is free: with references, only after
+// the reaction, and until then its first trail has the mark.
+#ifdef CEU_REFS
+static void ceu_dead (void* self) {
+    Ceu_Trl* trl = self;
+    ceu_trails[*trl].evt  = EVT_DEAD;
+    ceu_trails[*trl].self = self;
+    *trl = CEU_DEAD;
+}
+#elif defined(CEU_TASKS)
+#define ceu_dead(self) ((self)->trl = CEU_FREE)
+#endif
+
+// After the reaction.
+static void ceu_clean (void) {
+#ifdef CEU_REFS
+    for (int i=0; i<ceu_trails_n; i++) {
+        if (ceu_trails[i].evt == EVT_DEAD) {
+            ceu_trails[i].evt = EVT_NONE;
+            *(Ceu_Trl*)ceu_trails[i].self = CEU_FREE;
+        }
+    }
+#endif
+#if defined(CEU_HEAP) && defined(CEU_EMIT)
+    while (ceu_trash) {
+        Ceu_Slot* s = ceu_trash;
+        ceu_trash = s->next;
+        free(s);
+    }
+#endif
+}
+
 // Runs the trails that were marked to awake, in order.
 static void ceu_run (void) {
     for (int i=0; i<ceu_trails_n; i++) {
@@ -169,14 +239,14 @@ static void ceu_run (void) {
             ceu_go(ceu_trails[i].lbl);
         }
     }
+    if (ceu_lvl == 0) {
+        ceu_clean();
+    }
 }
 
-// Event `evt` occurs: marks the trails first, so that a trail that awaits
-// again in this reaction does not awake twice.
-__attribute__((unused))
-static void ceu_emit (int evt, void* val) {
-    ceu_val = val;
-    for (int i=0; i<ceu_trails_n; i++) {
+// Marks the ones of the `n` trails from `trl` that await `evt`.
+static void ceu_mark (int evt, int trl, int n) {
+    for (int i=trl; i<trl+n; i++) {
         if (ceu_trails[i].evt == evt) {
             ceu_trails[i].evt = EVT_AWAKE;
         }
@@ -187,8 +257,71 @@ static void ceu_emit (int evt, void* val) {
         }
 #endif
     }
+}
+
+// Event `evt` occurs: marks the trails first, so that a trail that awaits
+// again in this reaction does not awake twice.
+__attribute__((unused))
+static void ceu_emit (int evt, void* val) {
+    ceu_val = val;
+    ceu_mark(evt, 0, ceu_trails_n);
     ceu_run();
 }
+
+#ifdef CEU_EMIT
+
+// Was the code of `trl`, which was EVT_BUSY, aborted meanwhile?
+static bool ceu_back (int trl) {
+    if (trl<ceu_trails_n && ceu_trails[trl].evt==EVT_BUSY) {
+        ceu_trails[trl].evt = EVT_NONE;
+        return true;
+    }
+    return false;
+}
+
+#ifdef CEU_HEAP
+// The instances of a pool in the heap are out of the trails of its task.
+static void ceu_mark_pools (int evt, int trl, int n) {
+    for (int i=trl; i<trl+n; i++) {
+        if (ceu_trails[i].evt == EVT_POOL) {
+            for (Ceu_Slot* s=*(Ceu_Slot**)ceu_trails[i].self; s; s=s->next) {
+                ceu_mark(evt, s->trl, s->n);
+                ceu_mark_pools(evt, s->trl, s->n);
+            }
+        }
+    }
+}
+#endif
+
+// `emit` in the trail `trl`, for all trails, or only the `n` ones from `to`.
+// Returns false if the trail was aborted.
+#define CEU_ALL -1
+static bool ceu_emit_at (int trl, int evt, void* val, Ceu_Trl to, int n) {
+    if (n != CEU_ALL && to >= CEU_DEAD) {
+        return true;
+    }
+    if (ceu_lvl == CEU_LVLS) {
+        abort();
+    }
+    void* old = ceu_val;
+    ceu_val = val;
+    ceu_trails[trl].evt = EVT_BUSY;
+    ceu_lvl++;
+    if (n == CEU_ALL) {
+        ceu_mark(evt, 0, ceu_trails_n);
+    } else {
+        ceu_mark(evt, to, n);
+#ifdef CEU_HEAP
+        ceu_mark_pools(evt, to, n);
+#endif
+    }
+    ceu_run();
+    ceu_lvl--;
+    ceu_val = old;
+    return ceu_back(trl);
+}
+
+#endif
 
 #ifdef CEU_CLOCK
 

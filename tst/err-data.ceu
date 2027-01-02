@@ -1,2 +1,2 @@
 ;;! line 2 : type :T is not declared
-data :P = [x :T]
+type :P = [x :T]

@@ -1,0 +1,48 @@
+;; The `emit` aborts the code that runs it, which does not go on, also when it
+;; still starts a `par` or a `spawn`, and when the block starts again.
+;;>    0 str start
+;;>    0 str start
+;;>    0 str start
+;;>    0 str out
+;;>    0 str self
+;;>    0 str last
+type :x
+type :y
+task T () -> :nil {
+    emit :x
+    tst.str("no T")
+    await :never
+}
+var n = 0
+loop {
+    watching :x {
+        tst.str("start")
+        set n += 1
+        par {
+            if n == 1 { emit :x ; tst.str("no 1") }
+            if n == 2 { spawn T() ; tst.str("no 2") }
+            await :never
+        } with {
+            if n < 3 { tst.str("no 3") }
+            emit :x
+            tst.str("no 4")
+        }
+    }
+    until (n == 3)
+}
+tst.str("out")
+task U () -> :nil {
+    par :any {
+        await :y
+        tst.str("self")
+    } with {
+        par {
+            emit @task :y
+            tst.str("no 5")
+        } with {
+            tst.str("no 6")
+        }
+    }
+}
+await U()
+tst.str("last")

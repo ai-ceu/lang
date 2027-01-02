@@ -1,0 +1,30 @@
+;; A task in the heap aborts the block of its pool, while it starts a `par`.
+;;>    0 int 1
+;;>    0 str out
+;;>  600 int 2
+;;>  600 str out
+;;> 1200 str end
+type :x
+type :go
+task T (v :int) -> :never {
+    await :go
+    par {
+        tst.int(v)
+        emit :x
+        tst.str("no 1")
+    } with {
+        tst.str("no 2")
+    }
+}
+loop i in (1, 3) {
+    watching :x {
+        pool ts :T[]
+        spawn @ts T(i)
+        spawn @ts T(i)
+        emit :go
+        tst.str("no 3")
+    }
+    tst.str("out")
+    await 500ms
+}
+tst.str("end")

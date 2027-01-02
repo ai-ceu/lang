@@ -1,0 +1,39 @@
+;; A task that terminates keeps its slot until the end of the reaction.
+;;>    0 int 1
+;;>    0 int 2
+;;>    0 int 3
+;;>  300 int 1
+;;>  300 int 2
+;;>  300 int 103
+;;>  300 int 3
+;;>  300 int 9
+;;>  600 int 3
+;;>  600 int 9
+type :x
+type :n = [v :int]
+type :go
+task T (v :int) -> :n -> :nil {
+    set pub = [v=v]
+    await :x
+}
+pool ts :T[]
+spawn @ts T(1) ; spawn @ts T(2) ; spawn @ts T(3)
+loop a in ts { tst.int(a.pub.v) }
+await 300ms
+loop a in ts {
+    tst.int(a.pub.v)
+    if a.pub.v == 1 {
+        emit @a :x
+        spawn @ts T(9)
+    }
+    loop b in ts {
+        if (b != a) && (a.pub.v == 2) {
+            tst.int(100 + b.pub.v)
+            emit @a :x
+            emit @a :x
+            break
+        }
+    }
+}
+await 300ms
+loop a in ts { tst.int(a.pub.v) }
