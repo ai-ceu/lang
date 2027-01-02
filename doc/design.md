@@ -729,6 +729,7 @@ A type is extended from outside with its whole name,
 | 199 | Use of a `:T?` | after a test, the value counts as a `:T`, with a plain access: `if b { emit @b :collided }`; the test is an `if` or any other comparison (`b != nil`, `&&`, `until`, `match`); `b!` only asserts with no test, and is the error of 58 if `nil` | new (as Kotlin and Swift); not Céu (`b!` in every access) | decided |
 | 205 | Use of a `:T??` | a test gives a `:T` in hand (151): `if target { emit @target :collided }`; it is valid until the next statement that yields control, after which an access is a compile error, and the test is written again; a `watching` is not required | new (follows 151); not Céu (`watching` on a `var&?`) | decided |
 | 206 | `?` in a basic type | for any type: a number or a `:bool`, as `:int?`, has one more byte, which says if there is a value; a tag (`:Key?`) and a reference (`:Bird?`) have no cost, since `nil` is a spare value | Céu (`var int?`); as Swift | decided |
+| 207 | First value of a `:T?` | a declaration with no value starts as `nil`, with nothing written: `var target :Bird??`, `var n :int?` | Céu (`var int? v`) | decided |
 
 # Tuples
 
