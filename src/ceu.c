@@ -671,7 +671,26 @@ static Exp prim (Type* want) {
             return (Exp) { .s=T0.s, .type=&TBYTES };
         case T_TAG: {
             next();
-            Type* t = type_find(T0.s);
+            char* tag = T0.s;
+            Type* t = type_find(tag);
+            if (t && t->kind==ALIAS) {
+                t = t->alias;
+            }
+            if (t && t->kind==RECORD && !T1.nl && (is("[") || is("&"))) {
+                return record(t);           // :Pos [x=10]
+            }
+            if (t && t->num && !T1.nl) {    // :int v   :int (10/3)
+                Exp e = prim(NULL);
+                if (!e.type->num) {
+                    error(lin, "invalid conversion : %s to %s", e.type->tag, tag);
+                }
+                if (e.lit) {
+                    check(t, e, lin);
+                }
+                Buf b = {0};
+                put(&b, "(%s) %s", t->c, e.s);
+                return (Exp) { .s=b.s, .type=t };
+            }
             if (t==NULL || t->kind!=CONST) {
                 error(lin, "tag %s has no value", T0.s);
             }

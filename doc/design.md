@@ -409,6 +409,7 @@ required, and are to be reviewed when an example discusses them.
 | 89 | Output with a tag    | a call with the pin as a tag, `arduino.digital.write(:pin.13, v)`, not an output event (7), so that the environment knows the output pins at compile time | Atmos (call), Céu (static `OUT_13`) | decided |
 | 90 | Choice of an environment | `ceu --env=dir prog.ceu`: the directory has `env.ceu`, compiled before the program, and `env.cfg`, which says what the build needs; the compiler calls the C compiler | Atmos (`--env`, `env.atm`, `env.cfg`) | decided |
 | 91 | Division             | `/` is always a float (`7 / 2` is `3.5`), and `//` is the division of integers, which truncates towards zero (`-7 // 2` is `-3`) | Atmos (not C and Céu, where `/` of integers is an integer) | decided |
+| 105 | Explicit conversion | the type before the value, `:int v`, `:int (10/3)`, as tight as a unary operator: `:int v + 1` is `(:int v) + 1`; a float is truncated towards zero; the same notation gives the type of a record, `:Pos [x=10]` | Atmos (`:Pos [...]`), new (numbers) | decided |
 
 # Memory
 
