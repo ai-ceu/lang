@@ -695,8 +695,7 @@ Type' ::= TAG [ `[` [N] `]` ]           ;; :int, :int[10], :int[]
 Value ::= INTEGER | NATIVE              ;; external value (37, 73, 145)
 ```
 
-A type is extended from outside with its whole name,
-`type :Shape.Tri = [...]` (35).
+A type is not extended from outside, for now (175).
 
 ## Decisions
 
@@ -720,7 +719,7 @@ A type is extended from outside with its whole name,
 | 164 | Test of a subtype | `match s { :Circle => ... ; :Rect => ... ; else => ... }`, with a head and a tag in each case, as in Atmos (the `ifs` of 83 has no head, only conditions); inside a case, the value has that subtype, so that `s.r` is checked at compile time; the operator `is` may also exist, for a single test | Atmos (`match`, `is`), dceu | decided |
 | 165 | Cases of a `match` | over a type, they must cover all of its subtypes: a missing case with no `else` is a compile error, so that a new subtype points to every `match` that forgot it; a parent has no value of its own (129), so the cases of its subtypes are complete, and a case for the parent itself covers all, as an `else` | new (as the `match` of Rust); not Atmos (`nil`) | decided |
 | 174 | Head of a `match` | a variable, `match s { ... }`, which has the type of the case inside it, or any expression (200); a tag may omit the one of the head, `:Circle` or `:Shape.Circle`; the cases are those of 195 | new | provisional |
-| 175 | Extension of a type from outside | `type :Shape.Tri = [...]` (35) requires that `:Shape` is declared with `{ ... }`, which may be empty, since a type with no subtypes has no tag in C | new | provisional |
+| 175 | Extension of a type from outside | none, for now: a subtype is only declared inside the `{ ... }` of its parent, so that a hierarchy is read in one place, and a type with values never becomes a parent (129); a name with dots at the top, as `type :mouse.button.dn`, is written nested; whether a type may be extended from another file (35) is open (open 14) | new, for now; dceu and Céu (`data A.B`) extend | decided, for now |
 | 176 | Kind of a hierarchy | if any type of a hierarchy is a record, its values are compound, with `own` and `val`; otherwise they are basic, as `:pin` and `:Dir`, and, with no payload, may be compared, `d == :Dir.Up` | new | provisional |
 | 177 | Tag with a payload, alone | is not a value: `:pin.13`, of `type :pin = :bool { ... }`, is a compile error where a value is expected, and no payload is a silent zero (160); the conversion of 105 takes a tag, and `:int :pin.13` is its external value (37), a constant at compile time, so that a function takes the number, `func arduino.digital.write (pin :int, v :bool)` and `arduino.digital.write(:int :pin.13, true)`; the examples and decisions of the pins (89, 109, 121) are to be adjusted | new; as Rust and Swift, where a variant with a payload alone is a constructor, not a value | decided |
 | 178 | Literal and a new type | a literal adapts to `:clock`, `val t :clock = 10` and `set t += 1`, and any other `:int` is explicit, `:clock n` | Go (constants) | provisional |
@@ -825,3 +824,6 @@ e  ~~ :Key [key=10]         ;; subtype and fields
 13. **Assignment that changes a subtype** (35, 97): the new content of an
     `own` may be of another subtype, while a reference still expects the
     old one.
+14. **Extension of a type from outside** (35, 175): for now there is none.
+    If it returns, the candidate rule is that only a type declared with
+    `{ ... }`, which may be empty, takes subtypes from another place.
