@@ -518,6 +518,10 @@ required, and are to be reviewed when an example discusses them.
 | 90 | Choice of an environment | `ceu --env=dir prog.ceu`: the directory has `env.ceu`, compiled before the program, and `env.cfg`, which says what the build needs; the compiler calls the C compiler | Atmos (`--env`, `env.atm`, `env.cfg`) | decided |
 | 91 | Division             | `/` is always a float (`7 / 2` is `3.5`), and `//` is the division of integers, which truncates towards zero (`-7 // 2` is `-3`) | Atmos (not C and Céu, where `/` of integers is an integer) | decided |
 | 105 | Explicit conversion | the type before the value, `:int v`, `:int (10/3)`, as tight as a unary operator: `:int v + 1` is `(:int v) + 1`; a float is truncated towards zero; the same notation gives the type of a record, `:Pos [x=10]` | Atmos (`:Pos [...]`), new (numbers) | decided |
+| 101 | Functions that the loop calls | `sleep`, `step`, and `finalize` are functions of Ceu in `env.ceu`, with a native body (68); a larger C goes to a file that `env.cfg` names | Atmos (functions of Atmos that call C; `cc.src` of `env.cfg`) | decided |
+| 102 | Names of the functions of the loop | fixed names in `env.ceu`, `func env.sleep (dt :int) { ... }`, `env.step`, `env.finalize`, called directly, with no pointer; not a record as the last value of the file | new (static); Atmos has a table | decided |
+| 104 | Who measures the time | the environment: `env.sleep(dt)` returns the time that passed (`micros()` on Arduino), and the runtime emits it; the runtime has no clock of its own | Atmos (`sleep` that returns the elapsed time) | decided |
+| 106 | Steps of the loop | two, each optional, with the time between them: `env.sleep`, `env.step.pre` (the input), the time, `env.step.pos` (`:draw` in pico) | Atmos (`step.pre` and `step.pos`) | decided |
 
 # Memory
 
@@ -564,12 +568,8 @@ and every use reads the same, with no `&`, `*`, or `->`.
 | 98 | Field of a `data`    | of a compound type, always with a word: `own tl :Point` is embedded, `val tl :Point` is a reference (`var`, one that may refer to another value); a field of a basic type has no word | new (the words of a block) | decided |
 | 99 | Return of a function | of a compound type, always with a word: `-> own :Point` gives a new value, which may go to an `own`; `-> val :Point` gives a reference, which needs a `copy` to go to an `own` | new | decided |
 | 100 | Parameter           | of a compound type, always with a word: `own p :Point` is memory of the function or task, and only takes a new value or a `copy` (as a task that outlives its caller requires); `val p :Point` is a reference; a parameter of a basic type has no word, and `var` is optional | Atmos (`pin` parameter), new | decided |
-| 101 | Functions that the loop calls | `sleep`, `step`, and `finalize` are functions of Ceu in `env.ceu`, with a native body (68); a larger C goes to a file that `env.cfg` names | Atmos (functions of Atmos that call C; `cc.src` of `env.cfg`) | decided |
-| 102 | Names of the functions of the loop | fixed names in `env.ceu`, `func env.sleep (dt :int) { ... }`, `env.step`, `env.finalize`, called directly, with no pointer; not a record as the last value of the file | new (static); Atmos has a table | decided |
 | 103 | Level of a returned reference | the result of `-> val :T` counts as a local of the block of the caller, whatever the function refers to: to keep it in an outer place, a `copy` is written | new (not the lifetimes of Rust) | decided |
-| 104 | Who measures the time | the environment: `env.sleep(dt)` returns the time that passed (`micros()` on Arduino), and the runtime emits it; the runtime has no clock of its own | Atmos (`sleep` that returns the elapsed time) | decided |
-| 106 | Steps of the loop | two, each optional, with the time between them: `env.sleep`, `env.step.pre` (the input), the time, `env.step.pos` (`:draw` in pico) | Atmos (`step.pre` and `step.pos`) | decided |
-| 107 | Value of an event | what an `await` or a `loop on` receives is a reference to the value of the `emit`, valid until the next `await` of the receiver: the `emit` waits for the reactions, so the value stays in the memory of the emitter, with no copy and no counting; to keep it, a `copy` is written | Céu (a pointer does not cross an `await`) | decided |
+| 120 | Value of an event | what an `await` or a `loop on` receives is a reference to the value of the `emit`, valid until the next `await` of the receiver: the `emit` waits for the reactions, so the value stays in the memory of the emitter, with no copy and no counting; to keep it, a `copy` is written | Céu (a pointer does not cross an `await`) | decided |
 
 # Open
 
