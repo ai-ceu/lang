@@ -784,6 +784,8 @@ e  ~~ :Key [key=10]         ;; subtype and fields
 | 194 | Pattern with a tag, and nested | `e ~~ :Key [key=10]` holds if `e` is a `:Key`, or a subtype of it, and `e.key == 10`; a record inside a pattern is also a pattern, partial at any level, in an `own` or a `val` field: `e ~~ :Mouse [pos=[x=1]]` | Atmos, Rust, Python, Swift | decided |
 | 195 | Cases of a `match`, any | a case is anything that may be at the right of `~~`, a tag, a value, a text, or a pattern, and `match h { i => ... }` runs the first case with `h ~~ i`; the cover of all cases (165) holds when the cases are tags; a case with a condition, as a guard or a lambda, is not supported for now, and is open | Atmos, Swift (`~=`), Ruby (`===`) | decided |
 | 200 | `it` in a `match` | the head may be any expression, and `it` names its value inside each case, with the type of the case: `match f() { :Circle => print(it.r) }`; with a variable as the head, both `s` and `it` hold; whether an ambiguous `it`, as in a `match` inside another, is an error, and where else `it` is implicit, are open in the thread of `it` | Atmos (`it` of a lambda, with no lambda); not Kotlin (`when (val s = f())`) | decided |
+| 201 | Case with alternatives | separated by commas, `:esc, :cont, :no => ...`, which holds if the head matches any of them | Swift, Kotlin; not Rust and Python (`\|`), Atmos (a lambda with `is.in`) | decided |
+| 202 | Range as a case | postponed, until Ceu has a notation for a range and an example asks for it; until then, an `ifs` | Atmos with no lambda, C; not Rust (`3..=8`), Swift, Kotlin | decided |
 
 # Open
 
