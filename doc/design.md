@@ -529,6 +529,7 @@ required, and are to be reviewed when an example discusses them.
 | 141 | Result of `ceu` | `build/prog`, with no execution, since the target may be a board; `--emit=c` only prints the C; `env.cfg` has the fields of Atmos `pkg`, `cc`, and `ld` | Atmos (which executes) | provisional |
 | 142 | End of the loop | a step that returns `true`; a program in which nothing awaits does not end the loop by itself | Atmos (`true`), new | provisional |
 | 143 | `:clock` in the loop | emitted by the runtime after the timers, in every environment, with the time that `env.sleep` returned | Atmos (the time), new (order) | provisional |
+| 144 | Emit of an environment | inside `env.step.pre` and `env.step.pos`, with the `emit` of Ceu, `emit :key.dn [key=k]`, so that the compiler checks the type of the event; not `ceu_emit` in a native body | Atmos (`emit` in a `step` written in Atmos) | decided |
 
 # Memory
 
