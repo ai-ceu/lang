@@ -644,6 +644,7 @@ A type is extended from outside with its whole name,
 | 162 | Values with no name | in `[...]`, the values with no name come first, in the order of the fields, and the others have names: `:Pos [1, 2]`, `['%', x=0, y=0.5]` (confirms that part of 74) | dceu (`:Pos [1,2]`), Atmos | decided |
 | 163 | Type of a character | `:char` and `:byte` are two names of the same type, `:u8`, with no conversion between them: `:char` for a text, `:char[]`, and `:byte` for raw data, `buf :byte[64]`; `'%'` is a `:char`, not an `int` (replaces that part of 75, and the `:bytes` of 69) | C (`char`, `uint8_t`), Go (`byte` is `uint8`), Céu (`byte`) | decided |
 | 164 | Test of a subtype | `match s { :Circle => ... ; :Rect => ... ; else => ... }`, with a head and a tag in each case, as in Atmos (the `ifs` of 83 has no head, only conditions); inside a case, the value has that subtype, so that `s.r` is checked at compile time; the operator `is` may also exist, for a single test | Atmos (`match`, `is`), dceu | decided |
+| 165 | Cases of a `match` | over a type, they must cover all of its subtypes: a missing case with no `else` is a compile error, so that a new subtype points to every `match` that forgot it; since the parent may be instantiated (129), to cover all requires a case for it or an `else` | new (as the `match` of Rust); not Atmos (`nil`) | decided |
 
 # Tuples
 
