@@ -567,7 +567,7 @@ and every use reads the same, with no `&`, `*`, or `->`.
 | 93 | Only references      | every name of a compound value is a reference: `own` is the place of the memory, `val` and `var` refer to it, an access is always `t.v`, and the type is the same for all of them | Atmos (as Java) | decided |
 | 94 | `var` and `own`      | a `var` may refer to another value (`set q = p2`, 17); there is no `own var`, since a place does not change its address | Atmos (`var`), new (no `pin var`) | decided |
 | 95 | Copy                 | never implicit: a reference may not leave the block of its memory, which is a compile error (10), and a copy is written, `copy(x)` | Atmos (`invalid escape`, `data.copy`) | decided |
-| 96 | Constructor          | may be the value of a `val`: it is then an anonymous value in the block (23), and the `val` refers to it; with an `own`, it is built in place | new | decided |
+| 96 | New value            | a new compound value (a constructor, a `copy`, or the result of `-> own :T`) goes to an `own`, where it is built in place; it is an error in a `val` or `var`, which only refer to what already exists; as an argument of a `val` parameter, it is a temporary that lasts for the call (replaces the anonymous value in the block) | new | decided |
 | 97 | Assignment to an `own` | `set p = [x=1, y=2]` writes over the same memory, and every reference to `p` sees the new content; no value leaves the place, so nothing is counted | C (assignment of a struct) | decided |
 | 98 | Field of a `type`    | of a compound type, always with a word: `own tl :Point` is embedded, `val tl :Point` is a reference (`var`, one that may refer to another value); a field of a basic type has no word | new (the words of a block) | decided |
 | 99 | Return of a function | of a compound type, always with a word: `-> own :Point` gives a new value, which may go to an `own`; `-> val :Point` gives a reference, which needs a `copy` to go to an `own` | new | decided |
@@ -601,6 +601,27 @@ type :collided                      ;; no fields: an event with no value
 | 131 | Tags and types      | there is no difference: every tag is declared by a `type`, and in an expression, `:collided` is the value of that type, its constructor with no fields. There is no type `:tag` for "any tag": a tag as a value always has its declared type, `pin :pin` | new (Atmos and dceu have tags as primitive values) | provisional |
 | 132 | `:` in a type       | `val x :int`, not `val x: int`: the `:` is part of the name of the type, the same in a declaration and in a value, as `await :draw` and `emit :collided`, which are thus distinct from `await dt`, on a variable (49); confirms 13 and 14 | dceu | decided |
 | 133 | Type made of another | `type :clock = :int` is a new type, distinct from `:int`, with the same representation, and not another name for it: an event matches by type (20), so `await :clock` does not awake with any `:int`. A `:clock` reads as an `:int` with no conversion (`xx + speed*us`), and only the opposite is explicit (replaces 71) | new (as `type T int` of Go, `newtype` of Haskell; not the `typedef` of C) | decided |
+
+# Tuples
+
+A tuple is an anonymous value of a few fields, with no names:
+
+```
+func f () -> (:int, :int) { return (10, 20) }
+
+val (x, _) = f()            ;; opens the tuple, and discards a field
+own t = (10, 20)            ;; the memory of the tuple, as of any compound
+```
+
+## Decisions
+
+| #  | Subject              | Decision                                                                 | Source                                   | Status      |
+|----|----------------------|--------------------------------------------------------------------------|------------------------------------------|-------------|
+| 134 | Multiple values     | a tuple, an ordinary compound value, which may also be the value of an event; not multiple returns, which exist only in the return | Céu (`event (int,int)`); not Go, Odin, and Atmos | decided |
+| 135 | Notation            | parentheses, in the type `(:int, :int)` and in the value `(10, 20)`; `[...]` is not used, since it is a record or a vector; `(x)` is only grouping, so there is no tuple of one field | Céu (`(int,int)`), Atmos (`(a, b)`) | decided |
+| 136 | Return of a tuple   | always a new value, with no word: `-> (:int, :int)` (an exception to 99) | new | decided |
+| 137 | Field of a tuple    | of a compound type, with a word, as in a `type` (98): `(own :Point, :int)` embeds, `(val :Bird, :int)` refers | new (follows 98) | decided |
+| 138 | Opening a tuple     | `val (x, y) = t`, where `_` discards a field; access by position is under discussion | Céu (`(v1,_) = await e`), Atmos (`_`) | decided |
 
 # Open
 
