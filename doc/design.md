@@ -500,6 +500,7 @@ with no change.
 | 173 | Variable of `loop b in birds` | valid until the end of the body of the loop, also after an `emit`, since the slot of a task that terminates is not taken again in the reaction (117); an exception to 151, which holds for the other references | new | decided |
 | 180 | Target of a `goto` | a label of the same block, or of one outside it, and never inside another; to jump back aborts the tasks that the block started after the label; labels are also allowed outside a task | new | provisional |
 | 181 | `return` and `break` in `spawn { ... }` | cannot leave it; only a `goto` does | new | provisional |
+| 196 | `goto` is not computed, for now | the target of a `goto` is a fixed label, `goto ::x::`, and a label is not a value and has no type in the language: it is written only in a `goto` and at the right of `~~` (188), and checked at compile time against the task; inside the compiler, a label is a number of its task (172); a start at a label chosen by the caller is an `if` with a `goto`. To change soon: the computed `goto` of Atmos, `goto d.at`, in which a label is a value with a type of its own, so as to save a task and resume it | C, Lua (fixed target); Atmos (computed, `:tag.goto`) is the plan | decided, for now |
 
 # Arduino: pins as tags
 
