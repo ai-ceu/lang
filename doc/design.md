@@ -787,6 +787,7 @@ e  ~~ :Key [key=10]         ;; subtype and fields
 | 201 | Case with alternatives | separated by commas, `:esc, :cont, :no => ...`, which holds if the head matches any of them | Swift, Kotlin; not Rust and Python (`\|`), Atmos (a lambda with `is.in`) | decided |
 | 202 | Range as a case | postponed, until Ceu has a notation for a range and an example asks for it; until then, an `ifs` | Atmos with no lambda, C; not Rust (`3..=8`), Swift, Kotlin | decided |
 | 203 | Ambiguous `it` | a compile error, at the use: where two constructs in scope give an `it`, as in a `match` inside another, `it` may not be used, and the values are named, `val k = g()` and `match k { ... }`; to nest them with no use of `it` there is allowed, so an inner `it` never hides an outer one | new (the rule of Atmos for any other name); not Atmos, Kotlin, Swift (the inner one hides), nor Clojure (an error to nest) | decided |
+| 204 | `it` in an `if` | when the test is a `:T?`, `it` names its value inside the branch, already as a `:T` (199): `if f() { print(it) }`, with no `val x = f()` before; with a `bool` test there is no `it`, which would always be `true`, and would make ambiguous the `it` of a `match` around; the `else` has no `it` | Atmos (`if f() => \\{ it }`, with no lambda), Lisp (`aif`); not Swift (`if let x`), Zig (`\|x\|`) | decided |
 
 # Open
 
