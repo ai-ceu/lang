@@ -188,7 +188,7 @@ is the one of 18.
 | #  | Subject              | Decision                                                                 | Source                                   | Status      |
 |----|----------------------|--------------------------------------------------------------------------|------------------------------------------|-------------|
 | 45 | Input event          | one event type for any pin, with the value in it, `type :pin = [n :int, v :bool]`, not one event with no value per interrupt (`await INT0`, then a read) | dceu (`data`, follows 20), Atmos (events carry values) | decided |
-| 46 | Filter of an event   | a pattern in the `await` or `loop on`, `await :pin &[n=2]`, not a condition after it (`await X until cond`) | Atmos (pattern), not Céu (`until`) | decided |
+| 46 | Filter of an event   | a pattern in the `await` or `loop on`, `await :pin &[n=2]`, and, for what a pattern does not express, a condition after it (215) | Atmos (pattern), not Céu (`until`) | decided |
 | 47 | `&` in a pattern     | written, `&[n=2]`, as a constant record (26)                             | Atmos (idioms: the pattern is a constant table) | provisional (see Open 5) |
 | 48 | Pipe into a call     | `f(a) <-- g(b)` is `f(a, g(b))`: a pipe into a call inserts the argument as the last one (`<-`, `<--`); extends 11 | Atmos | decided |
 
@@ -797,6 +797,7 @@ e  ~~ :Key [key=10]         ;; subtype and fields
 | 200 | Head of a `match`, with no `it` | the head may be any expression, with no name: `match f() { 10 => ... }`; to access the fields of a case, the value is named before, `val s = f()` and `match s { :Circle => print(s.r) }` (174). There is no implicit `it` in a `match`, an `if`, or any other statement (the first form of this decision, and 203 and 204, were reverted); `it` is only intended where Atmos has it, in a lambda and in the `until` of an `await`, when Ceu has them | Atmos with no lambda, C; not Kotlin (`when (val s = f())`) | decided |
 | 201 | Case with alternatives | separated by commas, `:esc, :cont, :no => ...`, which holds if the head matches any of them | Swift, Kotlin; not Rust and Python (`\|`), Atmos (a lambda with `is.in`) | decided |
 | 202 | Range as a case | postponed, until Ceu has a notation for a range and an example asks for it; until then, an `ifs` | Atmos with no lambda, C; not Rust (`3..=8`), Swift, Kotlin | decided |
+| 215 | `until` and `while` of an `await` | a pattern takes a condition as its last clause, in an `await` and in a `loop on`: `await :X until it.n > 3` awakes with the first event that the pattern matches and for which the condition holds (`while`: does not hold); inside it, `it` is the event, and so is the name that the statement declares, `val e = await :X until e.n > 3`; the pattern remains, for equality (extends 46). It is the only implicit `it` of the language, for now (200) | Atmos (`until`, `while`, `it`), Céu (`v = await X until v > 3`); as the guards of Swift (`where`) and Erlang (`when`) | decided |
 
 # Open
 
