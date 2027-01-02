@@ -640,6 +640,7 @@ A type is extended from outside with its whole name,
 | 146 | Payload in a hierarchy | in a path from a root to a leaf, if a single tag has a payload, it may be of any type, `:wheel = :int`, and the tags below inherit it, `type :pin = :bool { :2 as 2 }`; if two or more have one, all must be records, whose fields are added: `type :Event = [ts :int] { :Key = [key :int] }` | new; dceu (records) | decided |
 | 147 | Type of a field      | each field has its own type, `[x :int, y :int]`: there is no `x, y :int` that shares one | new | decided |
 | 160 | Omitted field | a field may declare a default, a constant, `type :Pos = [x :int, y :int = 0]`, which `:Pos [x=1]` takes for `y`; to omit a field with no default is a compile error, and never a silent zero (replaces that part of 74, and resolves open 1) | Céu (`data` with defaults); not C (zero), dceu (all written) | decided |
+| 161 | Value of a type | `:Pos [x=1, y=2]`, with the tag before the record; the tag is omitted when the context gives the type (16), as a declaration with a type, `own q :Pos = [x=1, y=2]`, or an argument; with subtypes, the tag is written where it chooses one, `emit :Event.Key [key=10]` (confirms that part of 74) | dceu (notation); not Rust (`Pos { x: 1 }`, always) | decided |
 
 # Tuples
 
