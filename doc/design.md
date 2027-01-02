@@ -652,6 +652,8 @@ own t = (10, 20)            ;; the memory of the tuple, as of any compound
 | 137 | Field of a tuple    | of a compound type, with a word, as in a `type` (98): `(own :Point, :int)` embeds, `(val :Bird, :int)` refers | new (follows 98) | decided |
 | 138 | Access to a tuple  | `val (x, y) = t` opens it, where `_` discards a field; `t.0`, `t.1` is the access by position, from 0, as in a vector, and only with a literal number, since each field has its own type | Céu (`(v1,_) = await e`), Atmos (`_`), Rust and Swift (`t.0`) | decided |
 | 140 | Words when opening | one word outside, for all fields, `val (x, y) = f()`, or one word in each field, `(own p, val n) = f()`; not both; `_` has no word | new | decided |
+| 149 | Assignment with a tuple | `set (x, y) = f()`, to variables that exist; the right side is evaluated before, so that `set (x, y) = (y, x)` swaps them | Céu (`(v1,v2) = await e`), Atmos | decided |
+| 150 | Equality of types of tuples | structural: two tuples with the same types of fields, in the same order, have the same type, with no tag and no subtypes; `:clock` and `:int` are distinct also inside a tuple (133) | new (as Rust and Swift) | provisional |
 
 # Open
 
