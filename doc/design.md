@@ -103,10 +103,10 @@ The event value is discarded, and a `loop` with no `break` has type `:never`.
 |----|----------------------|--------------------------------------------------------------------------|------------------------------------------|-------------|
 | 32 | `spawn` in the body of a `loop` | allowed with no pool: the body is a block that terminates at each iteration and aborts its tasks, so the memory is fixed; a pool is required only for a task that outlives the iteration (corrects the first wording of 25) | Atmos (scope), Céu (static memory) | decided |
 | 33 | Hierarchical tags    | a tag with dots is a subtype: `await :mouse` also awakes with `:mouse.button.dn`, and fields are inherited | Atmos (tags), dceu (nested `data`), Céu (`data A.B`) | decided |
-| 34 | `data`               | as in dceu, with a type in each field: `data :Event = [ts :int] { :Key = [key :int] ... }`; in C, a struct that starts with the fields of its parent, plus an integer tag; tags are numbered depth-first, so a subtype test is an interval test | dceu (notation), new (types, layout) | decided |
+| 34 | `type` (it was `data`, see the section "Types") | as the `data` of dceu, with a type in each field: `type :Event = [ts :int] { :Key = [key :int] ... }`; in C, a struct that starts with the fields of its parent, plus an integer tag; tags are numbered depth-first, so a subtype test is an interval test | dceu (notation), new (types, layout) | decided |
 | 35 | Size of a supertype  | a variable of a supertype has the size of its largest subtype; the hierarchy is closed, since the compiler sees the whole program; it is extended in any file with `data :Event.Mine = [...]` | new (as a Rust `enum`, a C `union`), Céu (`data A.B`) | decided |
-| 36 | Root of events       | none required: a value of any `data` type may be emitted and awaited; `:never` has no values and no number; `:clock` is declared by the language (timers) | new (follows 20) | decided |
-| 37 | Tags as integers     | the internal tag is global and never exposed; the external value of an enumeration is declared, `data :Dir.Right as 1`, and is the result of a conversion to `int` | Céu (`as`) | decided |
+| 36 | Root of events       | none required: a value of any declared type may be emitted and awaited; `:never` has no values and no number; `:clock` is declared by the language (timers) | new (follows 20) | decided |
+| 37 | Tags as integers     | the internal tag is global and never exposed; the external value of an enumeration is declared, `type :Dir.Right as 1`, and is the result of a conversion to `int` | Céu (`as`) | decided |
 | 38 | Case of tags         | free; by convention only, records with fields are capitalized (`:Pos`), and events and primitives are not (`:mouse.button.dn`, `:int`) | Atmos | decided |
 
 # Example 3: blink 01
@@ -187,7 +187,7 @@ is the one of 18.
 
 | #  | Subject              | Decision                                                                 | Source                                   | Status      |
 |----|----------------------|--------------------------------------------------------------------------|------------------------------------------|-------------|
-| 45 | Input event          | one event type for any pin, with the value in it, `data :pin = [n :int, v :bool]`, not one event with no value per interrupt (`await INT0`, then a read) | dceu (`data`, follows 20), Atmos (events carry values) | decided |
+| 45 | Input event          | one event type for any pin, with the value in it, `type :pin = [n :int, v :bool]`, not one event with no value per interrupt (`await INT0`, then a read) | dceu (`data`, follows 20), Atmos (events carry values) | decided |
 | 46 | Filter of an event   | a pattern in the `await` or `loop on`, `await :pin &[n=2]`, not a condition after it (`await X until cond`) | Atmos (pattern), not Céu (`until`) | decided |
 | 47 | `&` in a pattern     | written, `&[n=2]`, as a constant record (26)                             | Atmos (idioms: the pattern is a constant table) | provisional (see Open 5) |
 | 48 | Pipe into a call     | `f(a) <-- g(b)` is `f(a, g(b))`: a pipe into a call inserts the argument as the last one (`<-`, `<--`); extends 11 | Atmos | decided |
@@ -254,7 +254,7 @@ The pool has no limit here, and birds 04 introduces one.
 | 51 | Type of a vector     | a suffix on the tag of the element: `:int[10]` has fixed memory, `:int[]` is in the heap | Céu (dimension of `var[10] int vs`), C (position) | decided |
 | 52 | Elements of a pool   | tasks of a single type, declared in the pool, so that each slot has a known size | Céu (`pool[] Bird`) | decided |
 | 53 | Declaration of a pool | its own keyword, with the suffix of a vector and no constructor: `pool birds :Bird[5]` (fixed memory), `pool birds :Bird[]` (heap). A pool is always an `own`: it is not copied, moved, or reassigned. `val bs = birds` is a reference to it (17). As a type, `:Bird[5]` is not ambiguous: a task is not a value, and there is no vector of tasks | Céu (`pool`), new (notation) | decided |
-| 54 | Dictionaries         | postponed until an example needs one: records are `data` and sequences are vectors | - | postponed |
+| 54 | Dictionaries         | postponed until an example needs one: records are declared with `type` and sequences are vectors | - | postponed |
 | 55 | `spawn` into a pool  | `spawn @birds Bird(y, speed)`                                            | Atmos                                    | decided     |
 | 56 | `spawn` into a full pool | creates nothing and evaluates to `nil`, which the program may ignore | Atmos (`nil`), Céu (`var&?`) | decided |
 | 57 | `nil`                | a reference may be `nil` with no mark in its type, and an access to `nil` is an error at run time. The error must always be a null access, as in Java, never a wild pointer: a reference to data never dangles (17), and a reference to a task of a pool must be set to `nil` when the task terminates (open 2) | Atmos | provisional (see open 6) |
@@ -293,7 +293,7 @@ nothing happens (56), with fixed memory for 5 tasks (53).
 
 | #  | Subject              | Decision                                                                 | Source                                   | Status      |
 |----|----------------------|--------------------------------------------------------------------------|------------------------------------------|-------------|
-| 60 | Declaration before use | also for a `task` and a `data`: `pool birds :Bird[5]` comes after `task Bird`, since it needs the size of the task, which only its body gives (a prototype with no body would not be enough) | Atmos and Céu | decided |
+| 60 | Declaration before use | also for a `task` and a `type`: `pool birds :Bird[5]` comes after `task Bird`, since it needs the size of the task, which only its body gives (a prototype with no body would not be enough) | Atmos and Céu | decided |
 | 61 | Timer in an event loop | `loop on 500ms { ... }` (follows 18 and 41)                            | Atmos (Céu has `every 500ms`)            | decided     |
 | 62 | `where`              | kept: `e where { x = ... }` declares local names after the expression that uses them | Atmos | decided |
 
@@ -412,8 +412,7 @@ par {
 From Atmos, the changes are the header of the task with the type of its
 public value, which is the rectangle itself and not a field `pub.rect`, the
 declaration of `:collided`, and `own dim`.
-The word `type` is the new name of `data`, decided in the design of types,
-which is still to be written here.
+The word `type` is the new name of `data` (127).
 
 [birds-07]: https://github.com/ai-ceu/env-pico/blob/main/exs/birds/birds-07.ceu
 
@@ -471,7 +470,7 @@ button 01 (which remains for a pin chosen at run time, 88).
 |----|----------------------|--------------------------------------------------------------------------|------------------------------------------|-------------|
 | 107 | Mode of a pin, with a tag | still explicit (43), `arduino.pin.mode(:pin.13, :output)`, and not inferred from the writes and awaits of the program | Arduino (`pinMode`) | decided |
 | 108 | Pin as a parameter   | the tag as a value, of type `:pin`: `task Blink (pin :pin, dt :int)` and `spawn Blink(:pin.11, 1s)`, not a number; inside the task the pin is only known at run time | Atmos (a tag is a value), 14 and 33 (a tag is a type, with subtypes) | decided |
-| 109 | Number of a pin      | declared by the environment, one list per board, in the type: `data :pin = [v :bool] { :13 as 13 ... }`; a pin that the board does not have is a compile error; `as` or `=` is to be decided with the syntax of `data` | Céu (`as`, 37) | decided |
+| 109 | Number of a pin      | declared by the environment, one list per board, in the type: `type :pin = [v :bool] { :13 as 13 ... }`; a pin that the board does not have is a compile error; `as` or `=` is to be decided with the syntax of `data` | Céu (`as`, 37) | decided |
 | 121 | Number of a pin at run time | a value of `:pin` holds the declared number, which `:int pin` gives (37, 105) and a native body reads as `$pin.tag`; with `loop e on :pin`, `:int e` is the pin that changed, since the pattern `[n=2]` of 88 has no field `n` in 109 | new | provisional |
 
 # Environments
@@ -481,8 +480,8 @@ An environment is a file `env.ceu`, compiled before the program:
 ```
 `:prelude #include <Arduino.h>`
 
-data :output as `:int OUTPUT`
-data :pin = [n :int, v :bool]
+type :output as `:int OUTPUT`
+type :pin = [n :int, v :bool]
 
 func arduino.digital.read (n :int) -> :bool {
     `digitalRead($n)`
@@ -499,10 +498,10 @@ required, and are to be reviewed when an example discusses them.
 |----|----------------------|--------------------------------------------------------------------------|------------------------------------------|-------------|
 | 68 | Functions of an environment | declared in Ceu, with types, and a native body that calls C: ``func f (n :int) -> :bool { `g($n)` }`` | Atmos (native literal), Céu (typed declaration) | decided |
 | 69 | Type of a text       | `:bytes`; for now only a literal, `const char*` in C; its relation with vectors is still to be designed | Atmos | decided (name) |
-| 70 | Value of C           | an opaque type with a name: ``data :Layer = `Pico_Layer*` ``             | new (notation), Céu (`native _Pico_Layer`) | decided |
-| 71 | Another name for a type | `data :clock = :int`, as the type of an event whose value is not a record | new | provisional |
-| 72 | Event with no value  | `data :draw`                                                             | new                                      | provisional |
-| 73 | Tag with a value of C | ``data :output as `:int OUTPUT` ``, and `:output` in an expression is that `int` | new (after 37) | provisional |
+| 70 | Value of C           | an opaque type with a name: ``type :Layer = `Pico_Layer*` ``             | new (notation), Céu (`native _Pico_Layer`) | decided |
+| 71 | Another name for a type | `type :clock = :int`, as the type of an event whose value is not a record | new | provisional |
+| 72 | Event with no value  | `type :draw`                                                             | new                                      | provisional |
+| 73 | Tag with a value of C | ``type :output as `:int OUTPUT` ``, and `:output` in an expression is that `int` | new (after 37) | provisional |
 | 74 | Record               | takes the type that the context expects (16); values with no name come first, in the order of the fields; an omitted field is zero (see open 1) | Atmos (notation), C (initialization) | provisional |
 | 75 | Modes `'!'` and `'%'` | a field `mode :int`, the first of the record (see open 3); a character is an `int` | Atmos (type of a character) | provisional |
 | 76 | Native in an expression | with its type, `` `:float M_PI` ``; with no tag, it is a statement; `:prelude` is for declarations of C, in the place where it is written | Atmos (which has `:prelude.h` and `:prelude.c`) | provisional |
@@ -533,19 +532,19 @@ required, and are to be reviewed when an example discusses them.
 The values of Ceu are of three classes:
 
 1. basic values (`10`, `true`, a tag), which are always copied;
-2. compound values of fixed size, the *flat data*: a `data` with no
+2. compound values of fixed size, the *flat data*: a `type` with no
    recursion, as a point, a rectangle, or the value of an event;
 3. compound values in the heap, as a vector with no limit or a recursive
-   `data`, which are still to be designed.
+   `type`, which are still to be designed.
 
 The decisions below are for the flat data.
 A compound value is only used by reference, as in Atmos and Java, and a
 declaration says where its memory is:
 
 ```
-data :Point = [x :int, y :int]
-data :Rect  = [own tl :Point, own br :Point]    ;; embedded: 4 ints
-data :Line  = [val a :Point, val b :Point]      ;; referenced: 2 pointers
+type :Point = [x :int, y :int]
+type :Rect  = [own tl :Point, own br :Point]    ;; embedded: 4 ints
+type :Line  = [val a :Point, val b :Point]      ;; referenced: 2 pointers
 
 own p = [x=10, y=20]        ;; the memory is here, in the block
 val q = p                   ;; a reference to `p`, with no copy
@@ -570,11 +569,37 @@ and every use reads the same, with no `&`, `*`, or `->`.
 | 95 | Copy                 | never implicit: a reference may not leave the block of its memory, which is a compile error (10), and a copy is written, `copy(x)` | Atmos (`invalid escape`, `data.copy`) | decided |
 | 96 | Constructor          | may be the value of a `val`: it is then an anonymous value in the block (23), and the `val` refers to it; with an `own`, it is built in place | new | decided |
 | 97 | Assignment to an `own` | `set p = [x=1, y=2]` writes over the same memory, and every reference to `p` sees the new content; no value leaves the place, so nothing is counted | C (assignment of a struct) | decided |
-| 98 | Field of a `data`    | of a compound type, always with a word: `own tl :Point` is embedded, `val tl :Point` is a reference (`var`, one that may refer to another value); a field of a basic type has no word | new (the words of a block) | decided |
+| 98 | Field of a `type`    | of a compound type, always with a word: `own tl :Point` is embedded, `val tl :Point` is a reference (`var`, one that may refer to another value); a field of a basic type has no word | new (the words of a block) | decided |
 | 99 | Return of a function | of a compound type, always with a word: `-> own :Point` gives a new value, which may go to an `own`; `-> val :Point` gives a reference, which needs a `copy` to go to an `own` | new | decided |
 | 100 | Parameter           | of a compound type, always with a word: `own p :Point` is memory of the function or task, and only takes a new value or a `copy` (as a task that outlives its caller requires); `val p :Point` is a reference; a parameter of a basic type has no word, and `var` is optional | Atmos (`pin` parameter), new | decided |
 | 103 | Level of a returned reference | the result of `-> val :T` counts as a local of the block of the caller, whatever the function refers to: to keep it in an outer place, a `copy` is written | new (not the lifetimes of Rust) | decided |
 | 120 | Value of an event | what an `await` or a `loop on` receives is a reference to the value of the `emit`, valid until the next `await` of the receiver: the `emit` waits for the reactions, so the value stays in the memory of the emitter, with no copy and no counting; to keep it, a `copy` is written | Céu (a pointer does not cross an `await`) | decided |
+
+# Types
+
+A type is declared with `type`, and its name is a tag:
+
+```
+type :Pos = [x :int, y :int]        ;; AND: a record
+
+type :Shape = [x :int, y :int] {    ;; OR: the subtypes
+    :Circle = [r :int]              ;; x, y, r
+    :Rect   = [w :int, h :int]      ;; x, y, w, h
+}
+
+type :collided                      ;; no fields: an event with no value
+```
+
+## Decisions
+
+| #  | Subject              | Decision                                                                 | Source                                   | Status      |
+|----|----------------------|--------------------------------------------------------------------------|------------------------------------------|-------------|
+| 127 | Word of the declaration | `type`, not `data`: the declaration is not only of records (70 to 72), and a tag is a type (14) | new (as Go, Haskell, TypeScript); Céu and dceu have `data` | decided |
+| 128 | AND and OR          | the AND is the record, `[x :int, y :int]`; the OR is the hierarchy of tags, whose subtypes are the alternatives, with no separate constructor of unions; the fields of the parent are inherited (confirms 33 to 35) | dceu, Céu (`data A.B`); not Ce (`<...>`), Rust (`enum`), C (`union`) | decided |
+| 129 | Value of a parent   | every tag may be instantiated, also one with subtypes: a `:Shape` that is neither a `:Circle` nor a `:Rect` | dceu (Céu has `as nothing` to forbid it) | decided |
+| 130 | Event with no value | is declared, as any type, `type :collided`: a tag that is not declared is an error (confirms 72) | new (follows 20); not Atmos and dceu, where a tag needs no declaration | decided |
+| 131 | Tags and types      | there is no difference: every tag is declared by a `type`, and in an expression, `:collided` is the value of that type, its constructor with no fields. There is no type `:tag` for "any tag": a tag as a value always has its declared type, `pin :pin` | new (Atmos and dceu have tags as primitive values) | provisional |
+| 132 | `:` in a type       | `val x :int`, not `val x: int`: the `:` is part of the name of the type, the same in a declaration and in a value, as `await :draw` and `emit :collided`, which are thus distinct from `await dt`, on a variable (49); confirms 13 and 14 | dceu | decided |
 
 # Open
 
@@ -612,8 +637,8 @@ and every use reads the same, with no `&`, `*`, or `->`.
 10. **Reference counting** (92 to 100). The flat data need none. Whether
     the values of the heap (class 3) may also have none is open.
 11. **Level of a returned reference**: resolved by 103.
-12. **Values of the heap**: `new`, a recursive `data`
-    (`data :List = [v :int, val next :List]`, as the `pool[] List` of Céu),
+12. **Values of the heap**: `new`, a recursive `type`
+    (`type :List = [v :int, val next :List]`, as the `pool[] List` of Céu),
     and a vector with no limit under a live reference.
 13. **Assignment that changes a subtype** (35, 97): the new content of an
     `own` may be of another subtype, while a reference still expects the
