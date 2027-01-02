@@ -460,6 +460,7 @@ and every use reads the same, with no `&`, `*`, or `->`.
 | 102 | Names of the functions of the loop | fixed names in `env.ceu`, `func env.sleep (dt :int) { ... }`, `env.step`, `env.finalize`, called directly, with no pointer; not a record as the last value of the file | new (static); Atmos has a table | decided |
 | 103 | Level of a returned reference | the result of `-> val :T` counts as a local of the block of the caller, whatever the function refers to: to keep it in an outer place, a `copy` is written | new (not the lifetimes of Rust) | decided |
 | 104 | Who measures the time | the environment: `env.sleep(dt)` returns the time that passed (`micros()` on Arduino), and the runtime emits it; the runtime has no clock of its own | Atmos (`sleep` that returns the elapsed time) | decided |
+| 106 | Steps of the loop | two, each optional, with the time between them: `env.sleep`, `env.step.pre` (the input), the time, `env.step.pos` (`:draw` in pico) | Atmos (`step.pre` and `step.pos`) | decided |
 
 # Open
 
