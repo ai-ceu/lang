@@ -665,15 +665,6 @@ static void var_use (Var* v, int lin) {
 }
 
 static Var* var_get (const char* id) {
-    if (!strcmp(id, "it")) {
-        int n = 0;
-        for (int i=0; i<NVARS; i++) {
-            n += !strcmp(VARS[i].id, "it");
-        }
-        if (n > 1) {
-            error(T0.lin, "ambiguous `it` : name the value with a `val`");
-        }
-    }
     for (int i=NVARS-1; i>=0; i--) {
         if (!strcmp(VARS[i].id, id)) {
             return &VARS[i];
@@ -1348,28 +1339,10 @@ static Exp cond (Exp e, int lin) {
     return (Exp) { .s=has(e), .type=&TBOOL, .yes=fact(e.s,e.mut,NULL) };
 }
 
-static char* it_new (Exp e, int lin);
-
-// The test of an `if`, with a new `it` if it is a `:T?`.
+// The test of an `if`.
 static Exp test (void) {
     int lin = T1.lin;
-    Exp e   = expr(NULL);
-    if (e.opt && e.type!=&TBOOL) {
-        e = unsome(e);
-    }
-    if (e.type->kind!=OPT || e.type->alias==&TBOOL) {
-        return cond(e, lin);
-    }
-    char* set = it_new(e, lin);
-    if (set) {
-        Var* v = &VARS[NVARS-1];
-        Buf b = {0};
-        e.s   = v->c;
-        e.mut = false;
-        put(&b, "(%s, %s)", set, has(e));
-        return (Exp) { .s=b.s, .type=&TBOOL, .yes=fact(e.s,false,NULL) };
-    }
-    return cond(e, lin);
+    return cond(expr(NULL), lin);
 }
 
 // The subtype `tag` of `up`, in which the name of `up` may be omitted.
@@ -1531,11 +1504,11 @@ static char* matches (Exp e, Type** as, bool* tag) {
 
 // match s { :Circle => a ; :Rect => b ; else => c }
 //
-// In a case, `it` is the value of the head, with the type of the case, which
-// may be anything that `~~` accepts.
+// The head is any expression. If it is a variable, it has the type of the case
+// inside it. A case is anything that `~~` accepts.
 typedef struct {
     Var*  v;            // the head, if it is a variable
-    Var*  it;
+    Var*  head;         // a hidden name for its value
     Type* t;            // of the head
     bool  nil;          // has the case `nil`
     Type* cs[64];       // the cases that are only a tag
@@ -1563,13 +1536,13 @@ static Type* uncovered (Match* m) {
     return NULL;
 }
 
-// `it` is a name for `e`, and returns the C that sets it, if required.
-static char* it_new (Exp e, int lin) {
+// A hidden variable for `e`, and returns the C that sets it, if required.
+static char* head_new (Exp e, int lin) {
     if (e.type==&TNIL || e.type->kind==POOL) {
         error(lin, "expected a value : have %s", e.type->tag);
     }
     if (simple(e.s)) {
-        Var* v = var_add("it", e.s, false, e.type, lin);
+        Var* v = var_add("", e.s, false, e.type, lin);
         v->lo = e.lo; v->hi = e.hi; v->lim = e.lim; v->epoch = EPOCH;
         v->ref = compound(e.type) ? addr(e.s) : NULL;
         v->mut = false;
@@ -1577,7 +1550,8 @@ static char* it_new (Exp e, int lin) {
     }
     bool ref = compound(e.type) && !e.new;
     char* c = hold(e.new ? 'o' : 'v', DEPTH, e, lin);
-    Var* v = var_mem("it", false, e.type, ref, lin);
+    Var* v = var_mem("head", false, e.type, ref, lin);
+    v->id = "";
     if (compound(e.type)) {
         v->lo = e.new ? DEPTH : e.lo;
         v->hi = e.new ? DEPTH : e.hi;
@@ -1594,8 +1568,8 @@ static char* it_new (Exp e, int lin) {
 }
 
 static Match match (Var* v) {
-    Var* it = &VARS[NVARS-1];
-    return (Match) { .v=v, .it=it, .t=it->type };
+    Var* head = &VARS[NVARS-1];
+    return (Match) { .v=v, .head=head, .t=head->type };
 }
 
 // The head is a variable, whose type also changes in the cases.
@@ -1605,8 +1579,8 @@ static Var* match_var (void) {
     return (T1.tk==T_ID && *p=='{') ? var_get(T1.s) : NULL;
 }
 
-static void match_type (Match* m, Type* t) {    // of the variable, and of `it`
-    m->it->type = t;
+static void match_type (Match* m, Type* t) {
+    m->head->type = t;
     if (m->v) {
         m->v->type = t;
     }
@@ -1617,7 +1591,7 @@ static Exp match_case (Match* m) {
     Buf   b  = {0};
     Type* as = NULL;
     int   n  = 0;
-    Exp   e  = { .s=m->it->c, .type=m->t, .lim=m->it->lim, .lo=m->it->lo, .hi=m->it->hi };
+    Exp   e  = { .s=m->head->c, .type=m->t, .lim=m->head->lim, .lo=m->head->lo, .hi=m->head->hi };
     bool  mut  = (m->v && m->v->mut) || weaks(m->t);
     bool  opt  = (m->t->kind == OPT);
     bool  some = opt;
@@ -1957,13 +1931,11 @@ static Exp prim (Type* want) {
         }
         return e;
     } else if (accept("if")) {          // if c => a => b
-        int   old = NVARS;
         Exp   c   = test();
         Fact* f0  = FACTS;
         expect("=>");
         FACTS = facts_add(c.yes, f0);
         Exp t = expr(want);
-        NVARS = old;
         f0 = facts_meet(f0, FACTS);
         expect("=>");
         lin = T1.lin;
@@ -1977,7 +1949,7 @@ static Exp prim (Type* want) {
     } else if (accept("match")) {       // match s { :Circle => a ; else => b }
         Var*  v   = match_var();
         int   old = NVARS;
-        char* set = it_new(expr(NULL), lin);
+        char* set = head_new(expr(NULL), lin);
         Match m   = match(v);
         expect("{");
         Exp e = ifs(want, &m);
@@ -2055,7 +2027,7 @@ static Exp binary (Type* want, int lvl) {
             char* set = NULL;
             int   old = NVARS;
             if (!simple(e.s)) {
-                set = it_new(e, lin);
+                set = head_new(e, lin);
                 e   = exp_var(&VARS[NVARS-1], lin);
                 NVARS = old;
             }
@@ -2830,7 +2802,6 @@ static int branch (int trl, bool tail) {
 
 // if c { ... } else { ... }    if c => s => s
 static int stmt_if (int trl, bool tail) {
-    int   old = NVARS;
     Exp   c   = test();
     Fact* f0  = FACTS;
     FACTS = facts_add(c.yes, f0);
@@ -2845,7 +2816,6 @@ static int stmt_if (int trl, bool tail) {
     EPOCH = e0;
     bool never = NEVER;
     NEVER = false;
-    NVARS = old;
     Fact* f1 = FACTS;
     FACTS = facts_add(c.no, f0);
     if (accept(arrow ? "=>" : "else")) {
@@ -4218,7 +4188,7 @@ static int stmt_one (int trl) {
         Var*  v   = match_var();
         Exp   e;
         int   n   = value(trl, NULL, &e);
-        char* set = it_new(e, lin);
+        char* set = head_new(e, lin);
         if (set) {
             out("%s;", set);
         }

@@ -16,6 +16,8 @@
 ;;>    0 str text
 ;;>    0 str call
 ;;>    0 int 3
+;;>    0 str call
+;;>    0 str new
 ;;>    0 str esc
 ;;>    0 str key 10
 ;;>    0 str key
@@ -53,11 +55,13 @@ ok(8, o ~~ :b && o ~~ :b 5 && o !~ :b 6 && o !~ :a)
 ok(9, 3 ~~ 1+2 && 2.5 ~~ 2.5 && true !~ false)
 func size (n :int) -> :bytes { match n { 0, 1 => "low" ; 2 => "mid" ; else => "other" } }
 tst.str(size(1)) ; tst.str(size(2)) ; tst.str(size(9))
-tst.int(match 4+6 { 10 => it*2 ; else => 0 })
+tst.int(match 4+6 { 10 => 20 ; else => 0 })
 own m :Ev = :Ev.Mouse [pos=['!', x=7]]
-tst.int(match m { :Mouse => it.pos.x + (m.pos.x - 7) ; else => 0 })
+tst.int(match m { :Mouse => m.pos.x ; else => 0 })
 match "abc" { "x" => tst.str("no") ; "abc" => tst.str("text") }
-match new(3) { [x=2] => tst.str("no") ; [x=3] => tst.int(it.y) }
+own w = new(3)
+match w { [x=2] => tst.str("no") ; [x=3] => tst.int(w.y) }
+match new(3) { [x=2] => tst.str("no") ; [x=3] => tst.str("new") }
 func name (val e :Ev) -> :bytes {
     match e {
         :Esc, :Quit     => "esc"
@@ -68,7 +72,8 @@ func name (val e :Ev) -> :bytes {
 }
 tst.str(name(:Ev.Quit [])) ; tst.str(name(e)) ; tst.str(name(:Ev.Key [1]))
 match p { q => tst.str("here") ; else => tst.str("no") }
-match await :tick {
+val it = await :tick
+match it {
     1 => tst.str("no")
     else => tst.int(it)
 }

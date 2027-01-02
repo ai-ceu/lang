@@ -1,3 +1,3 @@
-;;! line 3 : ambiguous `it`
+;;! line 3 : variable 'it' is not declared
 val n = 1
-match n+1 { 2 => match n+2 { 3 => tst.int(it) ; else => tst.int(0) } ; else => tst.int(1) }
+match n+1 { 2 => tst.int(it) ; else => tst.int(0) }

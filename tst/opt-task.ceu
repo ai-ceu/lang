@@ -26,7 +26,7 @@ val t1 :T? = spawn @ts T(1)
 if t1 { tst.int(t1.pub.x) }
 val t2 = spawn @ts T(2)
 if t2 {
-    tst.int(it.pub.x)
+    tst.int(t2.pub.x)
     set b = t2
     set h.target = t2
 }

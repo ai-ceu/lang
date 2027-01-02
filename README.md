@@ -47,8 +47,8 @@ What is implemented:
 - `loop`, `loop v on :evt &[...]`, `loop on 1s`, `loop i in (1, 6)`
 - `until`, `while`, `break`, also from inside a `par`
 - `if c { ... } else { ... }`, `ifs { c => ... ; else => ... }`
-- `match h { :Circle => ... ; 10, 20 => ... ; [x=1] => ... ; else => ... }`, in which `it`
-  is the head, with the type of the case
+- `match h { :Circle => ... ; 10, 20 => ... ; [x=1] => ... ; else => ... }`:
+  a variable as the head has the type of the case inside it
 - `spawn { ... }`, labels `::x::`, `goto ::x::`, `goto ::done::`, and `t ~~ ::x::`
 - `s where { x = ... }` after a statement
 - `await 1s`, `await :evt &[...]`, `await :never`
@@ -60,7 +60,7 @@ What is implemented:
 - tuples: `-> (:int, :int)`, `val (x, _) = f()`, `(own p, val n) = f()`, `set (x, y) = (y, x)`, `t.0`
 - `:T?` for any type, and `var b :Bird??` for a reference to a task that may be kept:
   `nil`, `if n { ... }` (also `n != nil`, `&&`, `until`, `match`), after which `n` is a
-  `:T`, `n!`, and `if f() { it }`; `val b = spawn @birds Bird(...)` is a `:Bird?`
+  `:T`, and `n!`; `val b = spawn @birds Bird(...)` is a `:Bird?`
 - expressions, with the precedences and the arithmetic of C; `if c => a => b`
 - types `:int`, `:uint`, `:i8` to `:u64`, `:float`, `:f32`, `:f64`, `:bool`, `:bytes`, and the ones of `type`
 - `:char` and `:byte`, which are `:u8`
