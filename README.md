@@ -47,15 +47,16 @@ What is implemented:
 - `loop`, `loop v on :evt &[...]`, `loop on 1s`, `loop i in (1, 6)`
 - `until`, `while`, `break`, also from inside a `par`
 - `if c { ... } else { ... }`, `ifs { c => ... ; else => ... }`
-- `match s { :Circle => ... ; else => ... }`, over the subtypes of a variable, which has
-  that type inside the case
-- `spawn { ... }`, labels `::x::`, `goto ::x::`, `goto ::done::`, and `t ?? ::x::`
+- `match h { :Circle => ... ; 10, 20 => ... ; [x=1] => ... ; else => ... }`, in which `it`
+  is the head, with the type of the case
+- `spawn { ... }`, labels `::x::`, `goto ::x::`, `goto ::done::`, and `t ~~ ::x::`
 - `s where { x = ... }` after a statement
 - `await 1s`, `await :evt &[...]`, `await :never`
 - `own p = [...]` has the memory of a record, `val q = p` and `var q = p` refer to it,
   and `copy(p)` is explicit; the same words in a field, a parameter, and a return. A
   reference that leaves the block of its memory, or that is used after the event is
   lost, is an error (`own` of an opaque value, only in the outermost block)
+- `~~` and `!~`: subtype, content, text, pattern, and label; `==` of records is identity
 - expressions, with the precedences and the arithmetic of C; `if c => a => b`
 - types `:int`, `:uint`, `:i8` to `:u64`, `:float`, `:f32`, `:f64`, `:bool`, `:bytes`, and the ones of `type`
 - `:char` and `:byte`, which are `:u8`

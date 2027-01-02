@@ -1,5 +1,5 @@
-;;! line 2 : label ::x:: is not in this block
+;;! line 2 : label ::x:: is not in the main block
 goto ::x::
 if true {
-    ::x::
+    tst.int(1)
 }

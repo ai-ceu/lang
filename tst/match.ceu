@@ -18,14 +18,15 @@
 type :Shape = [x :int, y :int = 0] {
     :Circle = [r :int] {
         :Big = [z :int = 7]
+        :Small
     }
     :Rect = [w :int, h :int]
 }
 type :Shape.Tri = [own p :Pos = ['!', x=9]]
-type :Dir as 1 {
+type :Dir {
     :Up as 10
     :Down
-    :Side as 20 { :L as 30 ; :R as 21 }
+    :Side { :L as 20 ; :R }
 }
 func area (val s :Shape) -> :int {
     match s {
@@ -37,12 +38,12 @@ func area (val s :Shape) -> :int {
 func show (val s :Shape) -> :nil {
     match s {
         :Circle.Big => { val r = s.r ; val z = s.z ; `printf("%4ld str big %ld %ld\n", tst_ms, $r, $z)` }
-        :Shape.Circle => { val r = s.r ; `printf("%4ld str circle %ld\n", tst_ms, $r)` }
+        :Circle.Small => { val r = s.r ; `printf("%4ld str circle %ld\n", tst_ms, $r)` }
         :Rect => { val w = s.w ; val h = s.h ; `printf("%4ld str rect %ld %ld\n", tst_ms, $w, $h)` }
-        :Shape => { val x = s.x ; `printf("%4ld str other %ld\n", tst_ms, $x)` }
+        :Tri => { val x = s.x ; `printf("%4ld str other %ld\n", tst_ms, $x)` }
     }
 }
-own c = :Shape.Circle [x=1, r=1]
+own c = :Shape.Circle.Small [x=1, r=1]
 tst.int(area(c))
 tst.int(area(:Shape.Rect [1, 2, 3, 4]))
 own t :Shape = :Shape.Tri [x=2]
@@ -56,12 +57,12 @@ set t = copy(c)
 match t { :Circle => tst.str("copy") ; else => tst.str("no") }
 set c.r = 5
 tst.int(c.r)
-own q :Shape = if c.r > 1 => :Shape [x=8] => :Shape.Rect [x=1, w=1, h=1]
+own q :Shape = if c.r > 1 => :Shape.Circle.Small [x=8, r=1] => :Shape.Rect [x=1, w=1, h=1]
 tst.int(q.x)
 val d = :Dir.Up
 if d == :Dir.Up { tst.str("up") }
 tst.int(:int :Dir.Down)
-val s :Dir = :Dir.Side
+val s :Dir = :Dir.Side.L
 tst.int(:int s)
-tst.int(:int :Dir)
+tst.int(if s ~~ :Side => 1 => 0)
 if :Dir.Side.R == d { tst.str("no") } else { tst.str("not up") }

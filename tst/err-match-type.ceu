@@ -1,0 +1,3 @@
+;;! line 3 : invalid test of a type with no subtypes : :int
+val n = 1
+val b = n ~~ :int

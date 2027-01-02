@@ -1,0 +1,3 @@
+;;! line 3 : type :S has no value of its own
+type :S = [x :int] { :A ; :B }
+own s = :S [x=1]

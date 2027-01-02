@@ -1,0 +1,74 @@
+;; `~~`, `==` of compound values, and `match` with values, patterns, and `it`.
+;;>    0 int 1
+;;>    0 int 2
+;;>    0 int 3
+;;>    0 int 4
+;;>    0 int 5
+;;>    0 int 6
+;;>    0 int 7
+;;>    0 int 8
+;;>    0 int 9
+;;>    0 str low
+;;>    0 str mid
+;;>    0 str other
+;;>    0 int 20
+;;>    0 int 7
+;;>    0 str text
+;;>    0 str call
+;;>    0 int 3
+;;>    0 str esc
+;;>    0 str key 10
+;;>    0 str key
+;;>    0 str here
+;;>  300 int 300000
+type :In  = [own p :Pos, t :bytes]
+type :Ref = [val p :Pos, n :int]
+type :Ev = [] {
+    :Key = [key :int]
+    :Mouse = [own pos :Pos]
+    :Esc
+    :Quit
+}
+type :Opt { :a ; :b = :int }
+func ok (n :int, v :bool) -> :nil { if v { tst.int(n) } else { tst.int(0-n) } }
+func new (n :int) -> own :Pos { tst.str("call") ; :Pos ['!', x=n, y=n] }
+own p = :Pos ['!', x=1, y=2]
+own q = :Pos ['!', x=1, y=2]
+val r = p
+ok(1, p == r && p != q && p ~~ q)
+ok(2, p ~~ [x=1] && p !~ [x=1, y=3] && p ~~ :Pos ['!', 1, 2])
+own i = :In [p=['!', x=3], t="abc"]
+own j = copy(i)
+ok(3, i ~~ j && i ~~ [p=[x=3]] && i.t ~~ "abc" && i.t !~ "abd")
+set j.p.x = 4
+ok(4, i !~ j)
+own a = :Ref [p, 1]
+own b = :Ref [q, 1]
+ok(5, a !~ b && a ~~ copy(a))
+own e :Ev = :Ev.Key [key=10]
+ok(6, e ~~ :Key && e ~~ :Key [key=10] && e !~ :Key [key=11] && e !~ :Mouse [pos=[x=1]])
+ok(7, e ~~ :Ev.Key [10] && e !~ :Ev.Esc [])
+val o :Opt = :Opt.b 5
+ok(8, o ~~ :b && o ~~ :b 5 && o !~ :b 6 && o !~ :a)
+ok(9, 3 ~~ 1+2 && 2.5 ~~ 2.5 && true !~ false)
+func size (n :int) -> :bytes { match n { 0, 1 => "low" ; 2 => "mid" ; else => "other" } }
+tst.str(size(1)) ; tst.str(size(2)) ; tst.str(size(9))
+tst.int(match 4+6 { 10 => it*2 ; else => 0 })
+own m :Ev = :Ev.Mouse [pos=['!', x=7]]
+tst.int(match m { :Mouse => it.pos.x + (m.pos.x - 7) ; else => 0 })
+match "abc" { "x" => tst.str("no") ; "abc" => tst.str("text") }
+match new(3) { [x=2] => tst.str("no") ; [x=3] => tst.int(it.y) }
+func name (val e :Ev) -> :bytes {
+    match e {
+        :Esc, :Quit     => "esc"
+        :Key [key=10]   => "key 10"
+        :Key            => "key"
+        else            => "no"
+    }
+}
+tst.str(name(:Ev.Quit [])) ; tst.str(name(e)) ; tst.str(name(:Ev.Key [1]))
+match p { q => tst.str("here") ; else => tst.str("no") }
+match await :tick {
+    1 => tst.str("no")
+    else => tst.int(it)
+}

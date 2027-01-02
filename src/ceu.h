@@ -11,6 +11,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <string.h>
 
 // Events: the ones of the environment start at EVT_ENV.
 enum { EVT_NONE, EVT_TIMER, EVT_POOL, EVT_TASK, EVT_BUSY, EVT_DEAD, EVT_ENV };

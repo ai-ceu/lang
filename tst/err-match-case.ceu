@@ -1,4 +1,4 @@
 ;;! line 4 : :Q is not a subtype of :S
 type :S = [] { :A }
-own s :S = []
+own s :S = :S.A []
 match s { :Q => tst.int(1) ; else => tst.int(2) }

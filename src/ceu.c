@@ -78,9 +78,9 @@ static char* slice (char* a, char* b) {
 
 static void next (void) {
     static const char* SYMS[] = {       // the longest first
-        "<--", "<-", "->", "=>", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=",
+        "<--", "<-", "->", "=>", "==", "!=", "!~", "<=", ">=", "&&", "||", "+=", "-=",
         "*=", "//=", "//", "/=", "{", "}", "(", ")", "[", "]", ",", ".", "=", "+", "-",
-        "*", "/", "%", "<", ">", "!", "&", "@", "??", NULL
+        "*", "/", "%", "<", ">", "!", "&", "@", "~~", NULL
     };
     T0 = T1;
     bool nl = (T1.s == NULL);
@@ -256,7 +256,9 @@ struct Type {
     Type*  up;          // the supertype, or NULL
     char*  path;        // of what it adds: _Circle.
     char*  pay;         // NEW in a hierarchy: path of the value: v  _wheel.v
+    bool   parent;      // is declared with `{ ... }`: only its subtypes have a value
     bool   comp;        // root: has a record
+    bool   eq;          // has a function that compares the content
     bool   evt;
     bool   used;        // event that the program awaits
     char   num;         // number: 'i', 'u', 'f'
@@ -461,6 +463,15 @@ static void var_use (Var* v, int lin) {
 }
 
 static Var* var_get (const char* id) {
+    if (!strcmp(id, "it")) {
+        int n = 0;
+        for (int i=0; i<NVARS; i++) {
+            n += !strcmp(VARS[i].id, "it");
+        }
+        if (n > 1) {
+            error(T0.lin, "ambiguous `it` : name the value with a `val`");
+        }
+    }
     for (int i=NVARS-1; i>=0; i--) {
         if (!strcmp(VARS[i].id, id)) {
             return &VARS[i];
@@ -582,6 +593,11 @@ static Type* common (Exp a, Exp b) {
         return a.type;
     } else if (promotes(b.type,a.type)) {
         return b.type;
+    }
+    for (Type* t=a.type->up; t; t=t->up) {      // two subtypes of it
+        if (sub(t, b.type)) {
+            return t;
+        }
     }
     return NULL;
 }
@@ -731,8 +747,17 @@ static char* native_tag (const char* s, char** tag) {
 
 // ['%', x=10]  -->  (Ceu_Rect) { .mode='%', .x=10 }
 // A value with no name takes the next field, and an omitted field, its default.
+static void no_parent (Type* t, int lin) {
+    if (t->parent) {
+        error(lin, "type %s has no value of its own, only its subtypes", t->tag);
+    }
+}
+
 static Exp record (Type* want) {
     int lin = T1.lin;
+    if (want) {
+        no_parent(want, lin);
+    }
     if (want==NULL || want->kind!=RECORD) {
         error(lin, want ? "unexpected record : expected type %s" : "unexpected record", want ? want->tag : "");
     }
@@ -941,68 +966,332 @@ static Exp choice (Exp c, Exp a, Exp b, int lin) {
     return e;
 }
 
+// Does the next token start an expression, in the same line?
+static bool starts (void) {
+    if (T1.nl || T1.tk==T_EOF) {
+        return false;
+    } else if (T1.tk == T_SYM) {
+        return is("(") || is("-") || is("!");
+    }
+    return !is("where") && !is("with") && !is("else") && !is("in");
+}
+
+static bool is_record (void) {
+    return !T1.nl && (is("[") || is("&"));
+}
+
+// The number of the label `::x::` in the task. `::done::` is the end of any task.
+static int point (Task* t, char* id) {
+    if (!strcmp(id,"::done::") && t->npoints) {
+        return DONE;
+    }
+    for (int i=0; i<t->npoints; i++) {
+        if (!strcmp(t->points[i], id)) {
+            return i + 1;
+        }
+    }
+    error(T0.lin, "task '%s' has no label %s", t->f.id, id);
+    return 0;
+}
+
+static Exp prim    (Type* want);
+static Exp binary  (Type* want, int lvl);
+static Exp tagged  (Type* t, bool full);
+static Exp convert (Type* t, int lin);
+
+// a == b, between basic values, or two texts
+static char* equal (Exp a, Exp b, int lin) {
+    Buf s = {0};
+    if (a.type->root && a.type->root==b.type->root && a.type->kind==EMPTY) {
+        put(&s, "%s == %s", member(a.s,"tag"), member(b.s,"tag"));
+        return s.s;
+    }
+    Exp x = rd(a), y = rd(b);
+    Type* t = common(x, y);
+    if (t==&TBYTES) {
+        put(&s, "!strcmp(%s, %s)", x.s, y.s);
+    } else if (t && (t->num || t==&TBOOL || t->kind==OPAQUE || t->kind==TASKREF)) {
+        check(t, x, lin);
+        check(t, y, lin);
+        put(&s, "%s == %s", operand(x), operand(y));
+    } else {
+        error(lin, "expected type %s : have %s", a.type->tag, b.type->tag);
+    }
+    return s.s;
+}
+
+// The subtype `tag` of `up`, in which the name of `up` may be omitted.
+static Type* subtype (Type* up, const char* tag, int lin) {
+    Type* t = type_find(cat(cat(up->tag,"."), tag+1));
+    t = t ? t : type_find(tag);
+    if (t==NULL || !sub(up,t)) {
+        error(lin, "%s is not a subtype of %s", tag, up->tag);
+    }
+    return t;
+}
+
+// Is `e` a variable, or a field, which may be read many times?
+static bool simple (const char* s) {
+    for (const char* p=s; *p; p++) {
+        if (!(isalnum((unsigned char)*p) || strchr("_.->*()&",*p))) {
+            return false;
+        }
+        if (*p=='(' && p>s && (isalnum((unsigned char)p[-1]) || p[-1]=='_')) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void eq_mark (Type* t) {
+    t = t->root ? t->root : t;
+    if (t->eq) {
+        return;
+    }
+    t->eq = true;
+    for (int k=0; k<NTYPES; k++) {
+        Type* x = TYPES[k];
+        for (int i=0; (x==t || x->root==t) && i<x->n; i++) {
+            if (x->fs[i].word=='o' || (x->fs[i].word==0 && x->fs[i].type->root)) {
+                eq_mark(x->fs[i].type);
+            }
+        }
+    }
+}
+
+// Same content: each `own` field also by content, and a `val` field by identity.
+static char* content (Exp a, Exp b, int lin) {
+    Type* t = a.type;
+    Buf s = {0};
+    if (!compound(t) || !compound(b.type) || (t->root ? t->root!=b.type->root : t!=b.type)) {
+        error(lin, "invalid operation : %s ~~ %s", t->tag, b.type->tag);
+    }
+    eq_mark(t);
+    put(&s, "ceu_eq_%s(%s, %s)", under((t->root ? t->root : t)->tag+1), hold('v',-1,a,lin), hold('v',-1,b,lin));
+    return s.s;
+}
+
+static char* matches (Exp e, Type** as, bool* tag);
+
+// [x=1, pos=[y=2]]     only these fields
+static char* pattern (Exp e) {
+    int lin = T1.lin;
+    if (e.type->kind != RECORD) {
+        error(lin, "unexpected record : have %s", e.type->tag);
+    }
+    Buf b = {0};
+    int pos = 0;
+    accept("&");
+    expect("[");
+    while (!is("]")) {
+        Field* f;
+        char* p = P;
+        while (*p==' ' || *p=='\t') p++;
+        if (T1.tk==T_ID && p[0]=='=' && p[1]!='=' && p[1]!='>') {
+            char* id = expect_id();
+            f = field(e.type, id, T0.lin);
+            expect("=");
+            pos = -1;
+        } else {
+            if (pos==-1 || pos==e.type->n) {
+                expected("a field");
+            }
+            f = &e.type->fs[pos++];
+        }
+        put(&b, "%s%s", b.n ? " && " : "", matches(exp_field(e,f), NULL, NULL));
+        if (!is("]")) {
+            expect(",");
+        }
+    }
+    expect("]");
+    return b.n ? b.s : "true";
+}
+
+// e ~~ 10   e ~~ "abc"   e ~~ q   e ~~ [x=1]   e ~~ :Circle   e ~~ :Key [key=10]
+// After `~~`, or a case of a `match`, to which `as` is the type of `e` when it
+// holds, and `tag` tells if it only tests it.
+static char* matches (Exp e, Type** as, bool* tag) {
+    int lin = T1.lin;
+    Buf b = {0};
+    if (T1.tk == T_LBL) {
+        if (e.type->kind != TASKREF) {
+            error(lin, "expected a task : have %s", e.type->tag);
+        }
+        next();
+        put(&b, "%s->at == %d", e.s, point(e.type->task,T0.s));
+        return b.s;
+    }
+    if (T1.tk == T_TAG) {
+        Type* t = type_find(T1.s);
+        if (e.type->root) {
+            next();
+            t = subtype(e.type, T0.s, lin);
+            put(&b, "CEU_IS(%s, %s)", member(e.s,"tag"), under(t->tag+1));
+            if (as) {
+                *as = t;
+            }
+            e.type = t;
+            if (is_record()) {
+                put(&b, " && %s", pattern(e));
+            } else if (t->kind==NEW && starts()) {
+                put(&b, " && %s", matches(rd(e),NULL,NULL));
+            } else if (tag) {
+                *tag = true;
+            }
+            return b.s;
+        }
+        if (t && (t==e.type || t->kind==PRIM)) {
+            next();
+            if (t==e.type && t->kind==RECORD && is_record()) {
+                return pattern(e);
+            }
+            if (t->kind==RECORD || !starts()) {
+                error(lin, "invalid test of a type with no subtypes : %s", T0.s);
+            }
+            Exp v = (t->kind == PRIM) ? convert(t, lin) : tagged(t, false);
+            return equal(e, v, lin);
+        }
+    }
+    if (is("[") || is("&")) {
+        return pattern(e);
+    }
+    Exp v = binary(NULL, 4);
+    if (compound(e.type) || compound(v.type)) {
+        return content(e, v, lin);
+    }
+    return equal(e, v, lin);
+}
+
 // match s { :Circle => a ; :Rect => b ; else => c }
 //
-// A tag may omit the one of the head. In a case, the head has that type.
+// In a case, `it` is the value of the head, with the type of the case, which
+// may be anything that `~~` accepts.
 typedef struct {
-    Var*  v;
+    Var*  v;            // the head, if it is a variable
+    Var*  it;
     Type* t;            // of the head
-    Type* cs[64];
+    Type* cs[64];       // the cases that are only a tag
     int   n;
+    int   lin;
+    const char* file;
 } Match;
 
-static Match match (void) {
-    int lin = T1.lin;
-    Var* v = (T1.tk == T_ID) ? var_get(expect_id()) : NULL;
-    if (v==NULL || !is("{")) {
-        error(lin, "the head of a `match` must be a variable");
+// Cover all subtypes of the head?
+static Type* uncovered (Match* m) {
+    for (int i=0; i<NTYPES; i++) {
+        bool ok = TYPES[i]->parent || !sub(m->t,TYPES[i]);
+        for (int j=0; j<m->n; j++) {
+            ok = ok || sub(m->cs[j], TYPES[i]);
+        }
+        if (!ok) {
+            return TYPES[i];
+        }
     }
-    if (v->type->root == NULL) {
-        error(lin, "the head of a `match` must have a type with subtypes : have %s", v->type->tag);
+    return NULL;
+}
+
+static Match MATCHES[256];      // with no `else`: a type may still be extended
+static int   NMATCHES = 0;
+
+// `it` is a name for `e`, and returns the C that sets it, if required.
+static char* it_new (Exp e, int lin) {
+    if (e.type==&TNIL || e.type->kind==POOL) {
+        error(lin, "expected a value : have %s", e.type->tag);
     }
-    var_use(v, lin);
-    return (Match) { .v=v, .t=v->type };
+    if (simple(e.s)) {
+        Var* v = var_add("it", e.s, false, e.type, lin);
+        v->lo = e.lo; v->hi = e.hi; v->lim = e.lim; v->epoch = EPOCH;
+        v->ref = compound(e.type) ? addr(e.s) : NULL;
+        return NULL;
+    }
+    bool ref = compound(e.type) && !e.new;
+    char* c = hold(e.new ? 'o' : 'v', DEPTH, e, lin);
+    Var* v = var_mem("it", false, e.type, ref, lin);
+    if (compound(e.type)) {
+        v->lo = e.new ? DEPTH : e.lo;
+        v->hi = e.new ? DEPTH : e.hi;
+        v->lim = e.lim;
+        v->epoch = EPOCH;
+    }
+    Buf b = {0};
+    put(&b, "%s = %s", ref ? v->ref : v->c, c);
+    return b.s;
+}
+
+static Match match (Var* v, int lin) {
+    Var* it = &VARS[NVARS-1];
+    return (Match) { .v=v, .it=it, .t=it->type, .lin=lin, .file=FILE_ };
+}
+
+// The head is a variable, whose type also changes in the cases.
+static Var* match_var (void) {
+    char* p = P;
+    while (*p==' ' || *p=='\t') p++;
+    return (T1.tk==T_ID && *p=='{') ? var_get(T1.s) : NULL;
+}
+
+static void match_type (Match* m, Type* t) {
+    m->it->type = t;
+    if (m->v) {
+        m->v->type = t;
+    }
 }
 
 // The test of the next case, or NULL if it takes all that remain.
 static char* match_case (Match* m) {
-    int   lin = T1.lin;
-    char* tag = expect_tk(T_TAG, "a tag, or else");
-    Type* t   = type_find(cat(m->t->tag, cat(".",tag+1)));
-    t = t ? t : type_find(tag);
-    if (t==NULL || !sub(m->t,t)) {
-        error(lin, "%s is not a subtype of %s", tag, m->t->tag);
-    }
-    for (int i=0; i<m->n; i++) {
-        if (sub(m->cs[i],t)) {
-            error(lin, "case %s is never reached", tag);
+    Buf   b  = {0};
+    Type* as = NULL;
+    int   n  = 0;
+    Exp   e  = { .s=m->it->c, .type=m->t, .lim=m->it->lim, .lo=m->it->lo, .hi=m->it->hi };
+    do {
+        int   lin = T1.lin;
+        bool  tag = false;
+        Type* t   = NULL;
+        char* c   = matches(e, &t, &tag);
+        for (int i=0; t && i<m->n; i++) {
+            if (sub(m->cs[i],t)) {
+                error(lin, "case %s is never reached", t->tag);
+            }
         }
+        if (tag) {
+            if (m->n == 64) {
+                error(lin, "too many cases");
+            }
+            m->cs[m->n++] = t;
+        }
+        put(&b, "%s%s", n ? " || " : "", c);
+        as = (n==0 || as==t) ? t : NULL;
+        n++;
+    } while (accept(","));
+    if (as) {
+        match_type(m, as);
     }
-    if (m->n == 64) {
-        error(lin, "too many cases");
-    }
-    m->cs[m->n++] = t;
-    m->v->type = t;
-    if (t == m->t) {
+    if (m->t->root && uncovered(m)==NULL) {
+        if (NMATCHES == 256) {
+            error(T0.lin, "too many matches");
+        }
+        MATCHES[NMATCHES++] = *m;
         return NULL;
     }
-    Buf b = {0};
-    put(&b, "CEU_IS(%s, %s)", member(m->v->c,"tag"), under(t->tag+1));
     return b.s;
 }
 
-// The cases have no `else`, nor the type of the head.
 static void match_all (Match* m) {
-    for (int i=0; i<NTYPES; i++) {
-        bool ok = !sub(m->t, TYPES[i]) || TYPES[i]==m->t;
-        for (int j=0; j<m->n; j++) {
-            ok = ok || sub(m->cs[j], TYPES[i]) || sub(TYPES[i], m->cs[j]);
-        }
-        if (!ok) {
-            error(T1.lin, "`match` has no case for %s", TYPES[i]->tag);
+    Type* t = m->t->root ? uncovered(m) : NULL;
+    if (t) {
+        error(T1.lin, "`match` has no case for %s", t->tag);
+    }
+}
+
+// A type that was extended after the `match`.
+static void matches_end (void) {
+    for (int i=0; i<NMATCHES; i++) {
+        Type* t = uncovered(&MATCHES[i]);
+        if (t) {
+            FILE_ = MATCHES[i].file;
+            error(MATCHES[i].lin, "`match` has no case for %s", t->tag);
         }
     }
-    error(T1.lin, "`match` has no case for %s, nor `else`", m->t->tag);
 }
 
 // ifs { c => a ; c => b ; else => c }      `m` is NULL
@@ -1021,7 +1310,7 @@ static Exp ifs (Type* want, Match* m) {
     expect("=>");
     Exp a = expr(want);
     if (m) {
-        m->v->type = m->t;
+        match_type(m, m->t);
     }
     if (c == NULL) {
         expect("}");
@@ -1040,21 +1329,6 @@ static Exp wrap (char* s, Type* t) {
     return (Exp) { .s=b.s, .type=t };
 }
 
-static Exp prim (Type* want);
-
-// Does the next token start an expression, in the same line?
-static bool starts (void) {
-    if (T1.nl || T1.tk==T_EOF) {
-        return false;
-    } else if (T1.tk == T_SYM) {
-        return is("(") || is("-") || is("!");
-    }
-    return !is("where") && !is("with") && !is("else") && !is("in");
-}
-
-static bool is_record (void) {
-    return !T1.nl && (is("[") || is("&"));
-}
 
 // Has an external value in all its subtypes?
 static bool has_val (Type* t) {
@@ -1108,6 +1382,7 @@ static Exp tagged (Type* t, bool full) {
     if (t->root == NULL) {
         error(lin, "tag %s has no value", t->tag);
     }
+    no_parent(t, lin);
     Buf b = {0};
     put(&b, "(%s) { .tag=EVT_%s", t->c, under(t->tag+1));
     if (e.s) {
@@ -1116,6 +1391,26 @@ static Exp tagged (Type* t, bool full) {
     put(&b, " }");
     e.s = b.s;
     return e;
+}
+
+// :int v   :int (10/3)   :int pin
+static Exp convert (Type* t, int lin) {
+    Exp e = prim(NULL);
+    Buf b = {0};
+    if (e.type->root && has_val(e.type)) {
+        put(&b, "(%s) ceu_as_%s((%s).tag)", t->c, under(e.type->root->tag+1), e.s);
+        return (Exp) { .s=b.s, .type=t };
+    }
+    Type* fr = e.type;
+    e = rd(e);
+    if (!e.type->num) {
+        error(lin, "invalid conversion : %s to %s", fr->tag, t->tag);
+    }
+    if (e.lit) {
+        check(t, e, lin);
+    }
+    put(&b, "(%s) %s", t->c, e.s);
+    return (Exp) { .s=b.s, .type=t };
 }
 
 static Exp prim (Type* want) {
@@ -1141,23 +1436,8 @@ static Exp prim (Type* want) {
             if (t && t->kind==CONST) {
                 return (Exp) { .s=t->val, .type=t->alias };
             }
-            if (t && t->kind==PRIM && t->num && !T1.nl) {   // :int v   :int (10/3)   :int pin
-                Exp e = prim(NULL);
-                Buf b = {0};
-                if (e.type->root && has_val(e.type)) {
-                    put(&b, "(%s) ceu_as_%s((%s).tag)", t->c, under(e.type->root->tag+1), e.s);
-                    return (Exp) { .s=b.s, .type=t };
-                }
-                Type* fr = e.type;
-                e = rd(e);
-                if (!e.type->num) {
-                    error(lin, "invalid conversion : %s to %s", fr->tag, tag);
-                }
-                if (e.lit) {
-                    check(t, e, lin);
-                }
-                put(&b, "(%s) %s", t->c, e.s);
-                return (Exp) { .s=b.s, .type=t };
+            if (t && t->kind==PRIM && t->num && !T1.nl) {
+                return convert(t, lin);
             }
             if (t==NULL || t->kind==PRIM || t->kind==OPAQUE) {
                 error(lin, "tag %s has no value", tag);
@@ -1230,9 +1510,21 @@ static Exp prim (Type* want) {
         expect("{");
         return ifs(want, NULL);
     } else if (accept("match")) {       // match s { :Circle => a ; else => b }
-        Match m = match();
+        Var*  v   = match_var();
+        int   old = NVARS;
+        char* set = it_new(expr(NULL), lin);
+        Match m   = match(v, lin);
         expect("{");
-        return ifs(want, &m);
+        Exp e = ifs(want, &m);
+        NVARS = old;
+        if (set) {
+            Buf b = {0};
+            bool ref = compound(e.type) && !e.new;
+            put(&b, ref ? "(*(%s, %s))" : "(%s, %s)", set, ref ? addr(e.s) : e.s);
+            e.s = b.s;
+            e.lit = e.flit = false;
+        }
+        return e;
     } else if (T1.tk == T_ID) {
         bool call;
         return call_or_name(&call);
@@ -1241,24 +1533,10 @@ static Exp prim (Type* want) {
     return (Exp) {0};
 }
 
-// The number of the label `::x::` in the task. `::done::` is the end of any task.
-static int point (Task* t, char* id) {
-    if (!strcmp(id,"::done::") && t->npoints) {
-        return DONE;
-    }
-    for (int i=0; i<t->npoints; i++) {
-        if (!strcmp(t->points[i], id)) {
-            return i + 1;
-        }
-    }
-    error(T0.lin, "task '%s' has no label %s", t->f.id, id);
-    return 0;
-}
-
 // Operators with precedence `lvl` or higher.
 static Exp binary (Type* want, int lvl) {
     static const struct { const char* op; int lvl; } OPS[] = {
-        {"||",1}, {"&&",2}, {"==",3}, {"!=",3}, {"??",3}, {"<=",4}, {">=",4}, {"<",4},
+        {"||",1}, {"&&",2}, {"==",3}, {"!=",3}, {"~~",3}, {"!~",3}, {"<=",4}, {">=",4}, {"<",4},
         {">",4}, {"+",5}, {"-",5}, {"*",6}, {"/",6}, {"//",6}, {"%",6}, {NULL,0}
     };
     Exp e = prim(want);
@@ -1272,12 +1550,22 @@ static Exp binary (Type* want, int lvl) {
         int   lin = T0.lin;
         int   l   = OPS[i].lvl;
         char* op  = T0.s;
-        if (!strcmp(op, "??")) {        // b ?? ::alive::
-            if (e.type->kind != TASKREF) {
-                error(lin, "expected a task : have %s", e.type->tag);
+        if (l==3 && op[1]=='~') {       // b ~~ ::alive::
+            char* set = NULL;
+            int   old = NVARS;
+            if (!simple(e.s)) {
+                set = it_new(e, lin);
+                e   = exp_var(&VARS[NVARS-1], lin);
+                NVARS = old;
             }
             Buf b = {0};
-            put(&b, "%s->at == %d", e.s, point(e.type->task, expect_tk(T_LBL,"a label")));
+            char* c = matches(e, NULL, NULL);
+            char* not = (*op == '!') ? "!" : "";
+            if (set) {
+                put(&b, "(%s, %s(%s))", set, not, c);
+            } else {
+                put(&b, "%s(%s)", not, c);
+            }
             e = (Exp) { .s=b.s, .type=&TBOOL };
             continue;
         }
@@ -1290,10 +1578,17 @@ static Exp binary (Type* want, int lvl) {
             f.s = member(f.s, "tag");
             e.type = f.type = t = &TINT;
         }
+        if (l==3 && t && compound(t)) {     // the same memory
+            if (e.new || f.new) {
+                error(lin, "a new value has no identity : use `~~`");
+            }
+            e.s = addr(e.s);
+            f.s = addr(f.s);
+        }
         bool  ok  = (t != NULL) && (
             (l <= 2)        ? (t == &TBOOL) :
             (!strcmp(op,"%") || !strcmp(op,"//")) ? (t->num=='i' || t->num=='u') :
-            t->num || (l==3 && (t==&TBOOL || t->kind==OPAQUE || t->kind==TASKREF))
+            t->num || (l==3 && (t==&TBOOL || compound(t) || t->kind==OPAQUE || t->kind==TASKREF))
         );
         if (!ok) {
             error(lin, "invalid operation : %s %s %s", e.type->tag, op, f.type->tag);
@@ -1338,6 +1633,9 @@ typedef struct Block {          // the innermost block
     int  id;                    // CEU_END_id: the trail after its last one
     int  cur;                   // trail of its current statement
     bool go;                    // a `goto` jumps to it
+    bool main;                  // of the task, or of the program
+    int  n;                     // number of its current statement
+    int  dcl;                   //           of its last declaration
     struct Start* start;        // the `par` outside it
 } Block;
 static Block* BLOCK = NULL;
@@ -1345,7 +1643,8 @@ static Block* BLOCK = NULL;
 typedef struct {                // ::x::
     char*  id;
     char*  c;                   // in C
-    int    trl;                 // or -1, if it comes after the current statement
+    bool   done;                // is before the current statement
+    int    from;                // first statement with a `goto` to it, or 0
     Block* block;
 } Label;
 static Label LABELS[256];       // the visible ones
@@ -1410,23 +1709,14 @@ static Type* event (void) {
     return t;
 }
 
-// &[n=2]  -->  evt->n != 2 || ...      NULL: no pattern
-static char* pattern (Type* evt) {
-    if (T1.nl || !(is("&") || is("["))) {
+// &[n=2]  -->  !(evt->n == 2 && ...)      NULL: no pattern
+static char* await_pattern (Type* evt) {
+    if (!is_record()) {
         return NULL;
     }
-    Buf b = {0};
-    accept("&");
-    expect("[");
-    do {
-        char* id = expect_id();
-        Field* f = field(evt, id, T0.lin);
-        expect("=");
-        int lin = T1.lin;
-        Exp e = as(f->type, prim(NULL), lin);
-        put(&b, "%s((%s*)ceu_val)->%s != %s", b.n ? " || " : "", evt->c, f->c, e.s);
-    } while (accept(","));
-    expect("]");
+    Buf e = {0}, b = {0};
+    put(&e, "(*(%s*)ceu_val)", evt->c);
+    put(&b, "!(%s)", pattern((Exp) { .s=e.s, .type=evt }));
     return b.s;
 }
 
@@ -1553,7 +1843,7 @@ static int stmt_await (int trl, Exp* e) {
             return 0;
         }
         Type* evt = event();
-        char* pat = pattern(evt);
+        char* pat = await_pattern(evt);
         int lbl = NLBLS++;
         if (pat) {
             out("do {");
@@ -1715,7 +2005,7 @@ static int stmt_loop (int trl) {
     expect("on");
     if (T1.tk == T_TAG) {
         Type* evt = event();
-        char* pat = pattern(evt);
+        char* pat = await_pattern(evt);
         int   lbl = NLBLS++;
         out("while (1) {");
         TAB++;
@@ -1776,8 +2066,7 @@ static char* leave (Start* s, bool ret) {
     return b.s;
 }
 
-// Jumps to a label of a block outside `s`, whose trails stop: the ones of the
-// current statement, for a label after it, or all since a label before it.
+// Jumps to a label after the current statement, whose trails stop.
 static char* leave_goto (Start* s, Label* l) {
     Buf b = {0};
     for (; s!=l->block->start; s=s->up) {
@@ -1794,7 +2083,7 @@ static char* leave_goto (Start* s, Label* l) {
         s->ngos  += (i == s->ngos);
         put(&b, "if (%s) { %s = %d; %s return; } ", s->v, s->v, 4+i, s->abort);
     }
-    int trl = (l->trl >= 0) ? l->trl : l->block->cur;
+    int trl = l->block->cur;
     l->block->go = true;
     put(&b, "ceu_stop(%s, CEU_END_%d-%d, %s); goto %s;", trail(trl), l->block->id, trl, TASK ? "self" : "NULL", l->c);
     return b.s;
@@ -1806,13 +2095,19 @@ static void stmt_goto (void) {
     no_func("goto");
     for (int i=NLABELS-1; i>=LABEL0; i--) {
         if (!strcmp(LABELS[i].id, id)) {
+            if (LABELS[i].done) {
+                error(T0.lin, "`goto` only jumps forward : %s", id);
+            }
+            if (LABELS[i].from == 0) {
+                LABELS[i].from = LABELS[i].block->n;
+            }
             out("%s", leave_goto(START, &LABELS[i]));
             NEVER = true;
             return;
         }
     }
     if (strcmp(id,"::done::")) {
-        error(T0.lin, "label %s is not in this block, nor in one outside it", id);
+        error(T0.lin, "label %s is not in the main block of the task", id);
     }
     if (TASK==NULL || TASK->f.ret!=&TNIL) {
         error(T0.lin, "`goto ::done::` must be in a task of type :nil");
@@ -1841,7 +2136,7 @@ static void labels (Block* b) {
             static int k = 0;
             Buf c = {0};
             put(&c, "%.*s_%d", (int)strlen(T1.s)-4, T1.s+2, ++k);
-            LABELS[NLABELS++] = (Label) { .id=T1.s, .c=c.s, .trl=-1, .block=b };
+            LABELS[NLABELS++] = (Label) { .id=T1.s, .c=c.s, .block=b };
             if (TASK) {
                 for (int i=0; i<TASK->npoints; i++) {
                     if (!strcmp(TASK->points[i], T1.s)) {
@@ -1859,20 +2154,23 @@ static void labels (Block* b) {
 }
 
 // ::x::
-static void stmt_label (int trl) {
+static void stmt_label (void) {
     Label* l = NULL;
     for (int i=LABEL0; i<NLABELS; i++) {
         if (!strcmp(LABELS[i].id, T0.s)) {
             l = &LABELS[i];
         }
     }
-    if (l==NULL || l->block!=BLOCK) {
-        error(T0.lin, "label %s must be a statement of a block", T0.s);
+    if (l==NULL || l->block!=BLOCK || !BLOCK->main) {
+        error(T0.lin, "label %s must be in the main block of a task", T0.s);
     }
     if (!strcmp(l->id,"::done::") && !(TASK && DEPTH==2 && is("}"))) {
         error(T0.lin, "`::done::` must be the end of a task");
     }
-    l->trl = trl;
+    if (l->from && BLOCK->dcl>l->from) {
+        error(T0.lin, "a declaration between `goto` and %s", l->id);
+    }
+    l->done = true;
     out("%s:;", l->c);
     if (TASK && strcmp(l->id,"::done::")) {
         out("self->at = %d;", point(TASK,l->id));
@@ -2022,7 +2320,7 @@ static int stmt_ifs (int trl, bool tail, Match* m) {
         n = (i > n) ? i : n;
         k++;
         if (m) {
-            m->v->type = m->t;
+            match_type(m, m->t);
         }
     }
     if (m && !els) {
@@ -2444,7 +2742,7 @@ static void type_sub (Type* up, char* tag, int lin) {
     t->tag  = tag;
     t->up   = up;
     t->val  = NULL;
-    t->used = false;
+    t->used = t->parent = false;
     t->n0   = t->n;
     t->path = cat(cat(cat(up->path,"_"), strrchr(tag,'.')+1), ".");
     type_add(t, lin);
@@ -2520,6 +2818,7 @@ static void type_body (Type* t, int lin) {
         error(lin, "a type of C has no subtypes");
     }
     next();
+    t->parent = true;
     if (!inner) {
         if (t->kind==RECORD && t->alias) {
             error(lin, "a type made of %s has no subtypes", t->alias->tag);
@@ -3075,8 +3374,19 @@ static int stmt_one (int trl) {
     } else if (accept("ifs")) {
         return stmt_ifs(trl, tail, NULL);
     } else if (accept("match")) {
-        Match m = match();
-        return stmt_ifs(trl, tail, &m);
+        int   lin = T0.lin;
+        int   old = NVARS;
+        Var*  v   = match_var();
+        Exp   e;
+        int   n   = value(trl, NULL, &e);
+        char* set = it_new(e, lin);
+        if (set) {
+            out("%s;", set);
+        }
+        Match m = match(v, lin);
+        int   k = stmt_ifs(trl, tail, &m);
+        NVARS = old;
+        return (k > n) ? k : n;
     } else if (accept("return")) {
         return stmt_return(trl);
     } else if (accept("par")) {
@@ -3089,7 +3399,7 @@ static int stmt_one (int trl) {
         stmt_goto();
     } else if (T1.tk == T_LBL) {
         next();
-        stmt_label(trl);
+        stmt_label();
     } else if (accept("val") || accept("var") || accept("own")) {
         return stmt_dcl(trl);
     } else if (accept("set")) {
@@ -3194,16 +3504,22 @@ static int stmts (int trl) {
     int max = 0;
     int cur = trl;
     static int nblocks = 0;
-    Block  blk = { .id=++nblocks, .cur=trl, .start=START };
+    Block  blk = { .id=++nblocks, .cur=trl, .start=START, .main=(DEPTH == (TASK ? 2 : 0)) };
     Block* out = BLOCK;
     int    lbl = NLABELS;
     BLOCK = &blk;
-    labels(&blk);
+    if (blk.main) {
+        labels(&blk);
+    }
     while (T1.tk!=T_EOF && !is("}")) {
         if (!T1.nl && strcmp(T0.s,"{")) {
             expected("a new line");
         }
         HOLD = 0;
+        blk.n++;
+        if (is("val") || is("var") || is("own") || is("pool")) {
+            blk.dcl = blk.n;
+        }
         int n = stmt(cur, value);
         int hold = HOLD;
         HOLD = 0;
@@ -3387,6 +3703,32 @@ static bool vals (FILE* o, Type* t, Run* r) {
     return any;
 }
 
+// The content of two values of the type, or of what the subtype adds.
+static void type_eq (FILE* o, Type* t) {
+    for (int i=t->n0; i<t->n; i++) {
+        Field* f = &t->fs[i];
+        if (f->word=='o' || (f->word==0 && f->type->root)) {
+            Type* x = f->type->root ? f->type->root : f->type;
+            fprintf(o, "    if (!ceu_eq_%s(&a->%s, &b->%s)) return false;\n", under(x->tag+1), f->c, f->c);
+        } else if (f->type == &TBYTES) {
+            fprintf(o, "    if (strcmp(a->%s, b->%s)) return false;\n", f->c, f->c);
+        } else {
+            fprintf(o, "    if (a->%s != b->%s) return false;\n", f->c, f->c);
+        }
+    }
+    if (t->pay && (t->up==NULL || t->up->pay==NULL)) {
+        fprintf(o, "    if (a->%s != b->%s) return false;\n", t->pay, t->pay);
+    }
+    for (int i=0; i<NTYPES; i++) {
+        if (TYPES[i]->up == t) {
+            char* c = under(TYPES[i]->tag + 1);
+            fprintf(o, "    if (CEU_IS(a->tag, %s)) {\n", c);
+            type_eq(o, TYPES[i]);
+            fprintf(o, "    }\n");
+        }
+    }
+}
+
 static void type_c (FILE* o, Type* t) {
     if (t->root) {
         Buf b = {0};
@@ -3416,7 +3758,16 @@ static void type_c (FILE* o, Type* t) {
 static void head (FILE* o) {
     for (char* p=HEAD.s; p && *p; p++) {
         if (*p == '\1') {
-            type_c(o, TYPES[strtol(p+1,&p,10)]);
+            Type* t = TYPES[strtol(p+1,&p,10)];
+            type_c(o, t);
+            if (t->eq) {
+                fprintf(o, "static bool ceu_eq_%s (%s* a, %s* b) {\n", under(t->tag+1), t->c, t->c);
+                if (t->root) {
+                    fprintf(o, "    if (a->tag != b->tag) return false;\n");
+                }
+                type_eq(o, t);
+                fprintf(o, "    return true;\n}\n");
+            }
         } else {
             fputc(*p, o);
         }
@@ -3705,6 +4056,7 @@ int main (int argc, char** argv) {
     }
     ENV = 0;
     file(prog);
+    matches_end();
     if (c) {
         generate(stdout, n);
         return 0;

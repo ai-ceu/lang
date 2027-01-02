@@ -1,0 +1,5 @@
+;;! line 5 : a declaration between `goto` and ::x::
+if true { goto ::x:: }
+await 1s
+val x = 1
+::x::

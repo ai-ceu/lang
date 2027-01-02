@@ -1,4 +1,4 @@
-;;! line 4 : label ::x:: is not in this block
+;;! line 4 : label ::x:: is not in the main block
 task T () -> :nil {
     tst.int(1)
     goto ::x::

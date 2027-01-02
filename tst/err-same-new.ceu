@@ -1,0 +1,3 @@
+;;! line 3 : a new value has no identity
+own p = :Pos ['!']
+val b = p == :Pos ['!']

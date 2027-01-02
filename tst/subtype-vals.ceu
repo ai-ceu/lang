@@ -3,7 +3,7 @@
 ;;>    0 int 21
 ;;>    0 int 7
 ;;>    0 int 8
-type :D { :A as 20 ; :B { :C as 21 } ; :E as 7 ; :F }
+type :D { :A as 20 ; :B { :C as 21 ; :D } ; :E as 7 ; :F }
 func f (d :D) -> :int { :int d }
 tst.int(f(:D.A))
 tst.int(f(:D.B.C))

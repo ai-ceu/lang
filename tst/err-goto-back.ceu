@@ -1,0 +1,4 @@
+;;! line 4 : `goto` only jumps forward : ::x::
+::x::
+await 1s
+goto ::x::

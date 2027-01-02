@@ -1,0 +1,4 @@
+;;! line 3 : label ::x:: must be in the main block
+if true {
+    ::x::
+}

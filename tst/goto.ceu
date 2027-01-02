@@ -1,11 +1,8 @@
-;; `spawn { ... }`, labels, `goto`, and `t ?? ::x::`.
+;; `spawn { ... }`, labels, `goto`, and `t ~~ ::x::`.
 ;;>    0 str start
 ;;>    0 str now
 ;;>    0 str dead
 ;;>    0 int 1
-;;>    0 str again
-;;>    0 str again
-;;>    0 str again
 ;;>    0 str main
 ;;>    0 int 10
 ;;>    0 int 10
@@ -33,14 +30,6 @@ task A () -> :nil {             ;; leaves the `par` while it starts
 await A()
 tst.int(1)
 
-var n = 0
-::again::
-spawn {
-    await :never
-}
-tst.str("again")
-set n += 1
-if n < 3 { goto ::again:: }
 tst.str("main")
 
 task T () -> :nil {
@@ -62,7 +51,7 @@ task T () -> :nil {
     ::done::
 }
 pool ts :T[2]
-func at (t :T) -> :int { ifs { t ?? ::a:: => 10 ; t ?? ::b:: => 1 ; else => 0 } }
+func at (t :T) -> :int { ifs { t ~~ ::a:: => 10 ; t ~~ ::b:: => 1 ; else => 0 } }
 spawn @ts T()
 loop t in ts { tst.int(at(t)) ; tst.int(at(t)) }
 spawn {
