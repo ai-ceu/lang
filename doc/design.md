@@ -600,6 +600,7 @@ type :collided                      ;; no fields: an event with no value
 | 130 | Event with no value | is declared, as any type, `type :collided`: a tag that is not declared is an error (confirms 72) | new (follows 20); not Atmos and dceu, where a tag needs no declaration | decided |
 | 131 | Tags and types      | there is no difference: every tag is declared by a `type`, and in an expression, `:collided` is the value of that type, its constructor with no fields. There is no type `:tag` for "any tag": a tag as a value always has its declared type, `pin :pin` | new (Atmos and dceu have tags as primitive values) | provisional |
 | 132 | `:` in a type       | `val x :int`, not `val x: int`: the `:` is part of the name of the type, the same in a declaration and in a value, as `await :draw` and `emit :collided`, which are thus distinct from `await dt`, on a variable (49); confirms 13 and 14 | dceu | decided |
+| 133 | Type made of another | `type :clock = :int` is a new type, distinct from `:int`, with the same representation, and not another name for it: an event matches by type (20), so `await :clock` does not awake with any `:int`. A `:clock` reads as an `:int` with no conversion (`xx + speed*us`), and only the opposite is explicit (replaces 71) | new (as `type T int` of Go, `newtype` of Haskell; not the `typedef` of C) | decided |
 
 # Open
 
