@@ -479,11 +479,12 @@ task Bird (y :float, speed :float) -> :Rect -> :nil {
 and, in the test of each pair:
 
 ```
-val ok = (b1 != b2) && (b1 ?? ::alive::) && (b2 ?? ::alive::)
+val ok = (b1 != b2) && (b1 ~~ ::alive::) && (b2 ~~ ::alive::)
 if ok && pico.vs.rect.rect(b1.pub,b2.pub) {
 ```
 
-The new parts (`spawn { }`, the labels, `goto`, `??`) are the text of Atmos,
+The new parts (`spawn { }`, the labels, `goto`) are the text of Atmos, and
+the test of a label is the `??` of Atmos, written `~~` (185),
 with no change.
 
 [birds-08]: https://github.com/ai-ceu/env-pico/blob/main/exs/birds/birds-08.ceu
@@ -495,7 +496,7 @@ with no change.
 | 169 | Anonymous `spawn`    | `spawn { ... }` runs a block in parallel with what follows, with fixed memory in the enclosing block, and ends with it | Atmos (Céu has `spawn do ... end`) | decided |
 | 170 | Labels and `goto`    | `::x::` names a point of a task, and `goto ::x::` jumps to it, only inside the same task; a jump aborts the blocks that it leaves, as the `par` of birds 08 | Atmos (Céu has no `goto`) | decided |
 | 171 | `::done::`           | reserved: the end of the task, so that `goto ::done::` terminates it    | Atmos                                    | decided |
-| 172 | Test of a label      | `t ?? ::x::` holds while the task `t` is at the label `::x::`; the task keeps its current label in one byte, written when it crosses a label, and only a task with labels has this byte | Atmos | decided |
+| 172 | Test of a label      | `t ~~ ::x::` (185, 188) holds while the task `t` is at the label `::x::`; the task keeps its current label in one byte, written when it crosses a label, and only a task with labels has this byte | Atmos | decided |
 | 173 | Variable of `loop b in birds` | valid until the end of the body of the loop, also after an `emit`, since the slot of a task that terminates is not taken again in the reaction (117); an exception to 151, which holds for the other references | new | decided |
 | 180 | Target of a `goto` | a label of the same block, or of one outside it, and never inside another; to jump back aborts the tasks that the block started after the label; labels are also allowed outside a task | new | provisional |
 | 181 | `return` and `break` in `spawn { ... }` | cannot leave it; only a `goto` does | new | provisional |
@@ -746,6 +747,37 @@ own t = (10, 20)            ;; the memory of the tuple, as of any compound
 | 140 | Words when opening | one word outside, for all fields, `val (x, y) = f()`, or one word in each field, `(own p, val n) = f()`; not both; `_` has no word | new | decided |
 | 149 | Assignment with a tuple | `set (x, y) = f()`, to variables that exist; the right side is evaluated before, so that `set (x, y) = (y, x)` swaps them | Céu (`(v1,v2) = await e`), Atmos | decided |
 | 150 | Equality of types of tuples | structural: two tuples with the same types of fields, in the same order, have the same type, with no tag and no subtypes; `:clock` and `:int` are distinct also inside a tuple (133) | new (as Rust and Swift) | provisional |
+
+# Comparisons
+
+The `??` of Atmos tests a type, a tag, or a structural subtype, in this
+order, at run time. In Ceu, the types are known, and the test is chosen at
+compile time by the right side:
+
+```
+b1 ~~ ::alive::             ;; the task is at the label
+s  ~~ :Circle               ;; subtype, which reads the tag of `s`
+x  ~~ 10                    ;; the same as `x == 10`
+t  ~~ "abc"                 ;; the same bytes
+p  ~~ q                     ;; content
+p  ~~ [x=1]                 ;; pattern: `p.x == 1`
+e  ~~ :Key [key=10]         ;; subtype and fields
+```
+
+## Decisions
+
+| #   | Subject              | Decision                                                                 | Source                                   | Status      |
+|-----|----------------------|--------------------------------------------------------------------------|------------------------------------------|-------------|
+| 185 | `~~` and `!~`        | the operators of matching, in the place of the `??` and `!?` of Atmos, which would be confused with the marks `?` and `??` of a type (182 to 184); `a !~ b` is the negation of `a ~~ b`; equality is `==` and `!=` | new (as `=~` and `!~` of Perl and Ruby); Atmos (`??`, `!?`) | decided |
+| 186 | Test of a basic type | does not exist: `x ~~ :int` is a compile error, since the type of `x` is known, and there is no primitive `type(x)` | Rust, Go, Céu; not Atmos (`is.type`, `type`), Swift (a constant) | decided |
+| 187 | Test of a subtype    | `s ~~ :Circle`, which reads the tag of `s`, also for a hierarchy with no fields, `d ~~ :Dir`; there is no primitive `tag(s)`, since there is no value for "any tag" (131); replaces the `is` of 164 | Céu, Kotlin, Swift (only the operator); not Atmos and dceu (`tag`) | decided |
+| 188 | Test of a label      | `b1 ~~ ::alive::` (rewrites 172); a function for the same test also exists, whose name and form are open in the thread of `goto`, with whether a label is a value | Atmos (`??`, `data.at`) | decided |
+| 189 | `~~` with a basic value | `x ~~ 10` is the same as `x == 10`, so that a value as a case of a `match` follows the rule of the other cases | Atmos, Swift (`~=`), Ruby (`===`), Rust | decided |
+| 190 | `~~` with a text     | `s ~~ "abc"` holds with the same length and the same bytes, also as a case of a `match` | Atmos, Rust; not C, Céu, Java (a function) | decided |
+| 191 | `~~` between compound values | compares the content of the first value, whether it is an `own` or a `val`, and then follows the word of each field: an `own` field by content, recursively, and a `val` field by identity; the `own` fields are embedded, a tree of a fixed size, so that a cycle, which only a `val` field may close, is never followed; there is no `is.deep` | new (as Swift: a struct by content, a reference by `===`); not Atmos (`is.deep` follows all) | decided |
+| 192 | `==` between compound values | identity: the same memory, as the tasks of 116 and the `val` fields of 191; for `own p`, `own q` with the same content, and `val r = p`: `p == r`, `p != q`, `p ~~ q` | Atmos, Java, Swift (`===`); not Rust, Go (content), C (none) | decided |
+| 193 | Omitted field of a pattern | ignored: a record written at the right of `~~` is a pattern, and `p ~~ [x=1]` is only `p.x == 1`, also when `y` has a default (160) | Atmos, Python; not Rust (`..`) | decided |
+| 194 | Pattern with a tag, and nested | `e ~~ :Key [key=10]` holds if `e` is a `:Key`, or a subtype of it, and `e.key == 10`; a record inside a pattern is also a pattern, partial at any level, in an `own` or a `val` field: `e ~~ :Mouse [pos=[x=1]]` | Atmos, Rust, Python, Swift | decided |
 
 # Open
 
