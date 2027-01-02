@@ -1,0 +1,6 @@
+;;! line 5 : expected type :int : have :int?
+var n :int? = 1
+if n {
+    await 1s
+    tst.int(n)
+}

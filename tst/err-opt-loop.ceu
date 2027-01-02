@@ -1,0 +1,7 @@
+;;! line 5 : expected type :int : have :int?
+var n :int? = 1
+if n {
+    loop {
+        tst.int(n) ; set n = nil
+    }
+}

@@ -1,0 +1,4 @@
+;;! line 3 : value of type :Pos? may be `nil`
+func f (val p :Pos?) -> :int {
+    p.x
+}

@@ -1,0 +1,61 @@
+;; References to tasks: in hand, `:T?`, and kept, `:T??`.
+;;>    0 int 1
+;;>    0 int 2
+;;>    0 str full
+;;>    0 int 2
+;;>    0 str lost 1
+;;>    0 str kept
+;;>  300 str lost 2
+;;>  300 str lost h
+;;>  300 int 7
+;;>  300 str aborted
+;;>  300 str dead
+;;>  300 str end
+type :die
+task T (v :int) -> :Pos -> :nil {
+    set pub = ['!', x=v]
+    await :die
+}
+task Now () -> :nil { tst.int(7) }
+type :Hud = [target :T??, n :int = 0]
+pool ts :T[2]
+var a :T??
+var b :T??
+own h = :Hud [target=nil]
+val t1 :T? = spawn @ts T(1)
+if t1 { tst.int(t1.pub.x) }
+val t2 = spawn @ts T(2)
+if t2 {
+    tst.int(it.pub.x)
+    set b = t2
+    set h.target = t2
+}
+val t3 = spawn @ts T(3)
+if t3 == nil { tst.str("full") }
+loop t in ts { if t.pub.x == 1 { set a = t } }
+if h.target { tst.int(h.target.pub.x) }
+if a { emit @a :die }
+if !(a != nil) { tst.str("lost 1") }
+if b != nil && b == h.target { tst.str("kept") }
+await :tick
+if b { emit @b :die }
+if b == nil { tst.str("lost 2") }
+if h.target == nil { tst.str("lost h") }
+var c :T??
+if true {
+    val s = spawn T(4)          ;; aborted by the end of its block
+    set c = s
+    if c == nil { tst.str("no 1") }
+}
+val n :Now?? = spawn Now()
+if c == nil { tst.str("aborted") }
+if n == nil { tst.str("dead") }
+pool hs :T[]
+var d :T??
+if true {
+    pool is :T[]
+    set d = spawn @is T(5)
+    if d == nil { tst.str("no 2") }
+}
+if d { tst.str("no 3") }
+tst.str("end")

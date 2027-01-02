@@ -1,0 +1,3 @@
+;;! line 3 : value of type :int? may be `nil`
+var n :int?
+val m = n + 1

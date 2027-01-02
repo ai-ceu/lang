@@ -1,0 +1,4 @@
+;;! line 4 : field with a reference to a task must be of type `:T??`
+task T () -> :Pos -> :nil { set pub = ['!'] ; await 1s }
+pool ts :T[2]
+type :H = [t :T?]

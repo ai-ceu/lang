@@ -730,6 +730,11 @@ A type is extended from outside with its whole name,
 | 205 | Use of a `:T??` | a test gives a `:T` in hand (151): `if target { emit @target :collided }`; it is valid until the next statement that yields control, after which an access is a compile error, and the test is written again; a `watching` is not required | new (follows 151); not Céu (`watching` on a `var&?`) | decided |
 | 206 | `?` in a basic type | for any type: a number or a `:bool`, as `:int?`, has one more byte, which says if there is a value; a tag (`:Key?`) and a reference (`:Bird?`) have no cost, since `nil` is a spare value | Céu (`var int?`); as Swift | decided |
 | 207 | First value of a `:T?` | a declaration with no value starts as `nil`, with nothing written: `var target :Bird??`, `var n :int?` | Céu (`var int? v`) | decided |
+| 208 | How long a test of a `:T?` holds | until something may change the value: for a `val`, in all the block; for a `var` or a field, until the next assignment to a `:T?` or to a record, call of a function with a body in Ceu, loop, or statement that yields control; after `if n == nil { return }`, `n` is a `:T` | Kotlin | provisional |
+| 209 | `:bool?` as a condition | `if b` is an error, since it may test the value or the `nil`: `b != nil` | new (as Swift) | provisional |
+| 210 | `:T?` in an `==` | `n == 10` is false if `n` is `nil`, and so it is also a test (199) | Kotlin, Swift | provisional |
+| 211 | Trails of a `:T??` | one for each `:T??` in the memory of a variable, and not one for the whole `own` (152); they also become `nil` when the task is aborted | new | provisional |
+| 212 | Limits of `:T?` and `:T??`, for now | no `own` of a `:T?` of a record; no `:T??` in a parameter, in a tuple, in `pub`, or in a variable of a function | new | provisional |
 
 # Tuples
 
@@ -754,6 +759,7 @@ own t = (10, 20)            ;; the memory of the tuple, as of any compound
 | 140 | Words when opening | one word outside, for all fields, `val (x, y) = f()`, or one word in each field, `(own p, val n) = f()`; not both; `_` has no word | new | decided |
 | 149 | Assignment with a tuple | `set (x, y) = f()`, to variables that exist; the right side is evaluated before, so that `set (x, y) = (y, x)` swaps them | Céu (`(v1,v2) = await e`), Atmos | decided |
 | 150 | Equality of types of tuples | structural: two tuples with the same types of fields, in the same order, have the same type, with no tag and no subtypes; `:clock` and `:int` are distinct also inside a tuple (133) | new (as Rust and Swift) | provisional |
+| 214 | `own` outside the names of a tuple | `own (p, n) = f()` also accepts a field of a basic type, which is then a `val` | new (after 140) | provisional |
 
 # Comparisons
 
@@ -785,6 +791,7 @@ e  ~~ :Key [key=10]         ;; subtype and fields
 | 192 | `==` between compound values | identity: the same memory, as the tasks of 116 and the `val` fields of 191; for `own p`, `own q` with the same content, and `val r = p`: `p == r`, `p != q`, `p ~~ q` | Atmos, Java, Swift (`===`); not Rust, Go (content), C (none) | decided |
 | 193 | Omitted field of a pattern | ignored: a record written at the right of `~~` is a pattern, and `p ~~ [x=1]` is only `p.x == 1`, also when `y` has a default (160) | Atmos, Python; not Rust (`..`) | decided |
 | 194 | Pattern with a tag, and nested | `e ~~ :Key [key=10]` holds if `e` is a `:Key`, or a subtype of it, and `e.key == 10`; a record inside a pattern is also a pattern, partial at any level, in an `own` or a `val` field: `e ~~ :Mouse [pos=[x=1]]` | Atmos, Rust, Python, Swift | decided |
+| 213 | Value after a tag, in a test | `e ~~ :wheel 10` tests the subtype and its value, when it is not a record | new (as 194) | provisional |
 | 195 | Cases of a `match`, any | a case is anything that may be at the right of `~~`, a tag, a value, a text, or a pattern, and `match h { i => ... }` runs the first case with `h ~~ i`; the cover of all cases (165) holds when the cases are tags; a case with a condition, as a guard or a lambda, is not supported for now, and is open | Atmos, Swift (`~=`), Ruby (`===`) | decided |
 | 200 | `it` in a `match` | the head may be any expression, and `it` names its value inside each case, with the type of the case: `match f() { :Circle => print(it.r) }`; with a variable as the head, both `s` and `it` hold; an ambiguous `it` is an error (203); where else `it` is implicit is open in the thread of `it` | Atmos (`it` of a lambda, with no lambda); not Kotlin (`when (val s = f())`) | decided |
 | 201 | Case with alternatives | separated by commas, `:esc, :cont, :no => ...`, which holds if the head matches any of them | Swift, Kotlin; not Rust and Python (`\|`), Atmos (a lambda with `is.in`) | decided |

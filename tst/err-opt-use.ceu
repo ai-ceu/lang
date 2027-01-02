@@ -1,0 +1,3 @@
+;;! line 3 : expected type :int : have :int?
+var n :int?
+tst.int(n)

@@ -1,0 +1,3 @@
+;;! line 3 : a `:bool?` as a condition is ambiguous
+val b :bool? = true
+if b { tst.int(1) }

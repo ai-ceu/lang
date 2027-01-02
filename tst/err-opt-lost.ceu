@@ -1,0 +1,6 @@
+;;! line 6 : reference 't' is lost
+task T () -> :Pos -> :nil { set pub = ['!'] ; await 1s }
+pool ts :T[2]
+val t = spawn @ts T()
+await 1s
+if t { tst.int(1) }

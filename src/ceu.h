@@ -6,6 +6,7 @@
 //  - CEU_AWAIT_TASK: only if it awaits a task (`await T()`)
 //  - CEU_EMIT:   only if it has an `emit`
 //  - CEU_REFS:   only if it has references to tasks (`loop b in birds`)
+//  - CEU_WEAK:   only if it keeps references to tasks (`var b :Bird??`)
 //  - CEU_SUPER:  only if it awaits an event with subtypes (`await :pin`)
 
 #include <stdint.h>
@@ -14,7 +15,7 @@
 #include <string.h>
 
 // Events: the ones of the environment start at EVT_ENV.
-enum { EVT_NONE, EVT_TIMER, EVT_POOL, EVT_TASK, EVT_BUSY, EVT_DEAD, EVT_ENV };
+enum { EVT_NONE, EVT_TIMER, EVT_POOL, EVT_TASK, EVT_BUSY, EVT_DEAD, EVT_REF, EVT_ENV };
 
 // The trail is to run in the current reaction. An `emit` starts a reaction
 // inside another, whose trails have to wait, so each level has its own mark.
@@ -89,6 +90,32 @@ static void* ceu_item (Ceu_Slot* s) {
 #endif
 #endif
 
+#ifdef CEU_WEAK
+// The trail stands for the variable `ref`, a `:T??`.
+static void ceu_weak (int trl, void* ref) {
+    ceu_trails[trl].evt  = EVT_REF;
+    ceu_trails[trl].self = ref;
+}
+
+// The task `t` ends: the references to it become `nil`.
+static void ceu_nil (void* t) {
+    for (int i=0; i<ceu_trails_n; i++) {
+        if (ceu_trails[i].evt == EVT_REF) {
+            void* p;
+            memcpy(&p, ceu_trails[i].self, sizeof(p));
+            if (p == t) {
+                memset(ceu_trails[i].self, 0, sizeof(p));
+            }
+        }
+    }
+}
+
+// The value of a `:T??`: a task that already terminated is `nil`.
+static void* ceu_ref (void* t) {
+    return (t && *(Ceu_Trl*)t<CEU_DEAD) ? t : NULL;
+}
+#endif
+
 // The `n` trails from `trl` stop, and now belong to `self`: an instance that
 // starts, or the parent of the ones that are aborted.
 __attribute__((unused))
@@ -98,6 +125,11 @@ static void ceu_stop (int trl, int n, void* self) {
 #ifdef CEU_HEAP
         if (ceu_trails[i].evt == EVT_POOL) {
             ceu_pool_free(ceu_trails[i].self);
+        }
+#endif
+#ifdef CEU_WEAK
+        if (ceu_trails[i].self && ceu_trails[i].self!=self && ceu_trails[i].evt!=EVT_REF) {
+            ceu_nil(ceu_trails[i].self);        // the task is aborted
         }
 #endif
         ceu_trails[i].evt = EVT_NONE;
@@ -202,6 +234,9 @@ static void ceu_end (int trl) {
 #ifdef CEU_REFS
 static void ceu_dead (void* self) {
     Ceu_Trl* trl = self;
+#ifdef CEU_WEAK
+    ceu_nil(self);
+#endif
     ceu_trails[*trl].evt  = EVT_DEAD;
     ceu_trails[*trl].self = self;
     *trl = CEU_DEAD;

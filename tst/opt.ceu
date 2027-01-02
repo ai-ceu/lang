@@ -1,0 +1,81 @@
+;; `:T?` of each kind, and its tests.
+;;>    0 str none
+;;>    0 int 5
+;;>    0 int 6
+;;>    0 str ten
+;;>    0 str not ten
+;;>    0 str nil key
+;;>    0 str a
+;;>    0 int 3
+;;>    0 str text
+;;>    0 int 1
+;;>    0 str no pos
+;;>    0 int 40
+;;>    0 int 7
+;;>    0 int 0
+;;>    0 int 11
+;;>    0 str match nil
+;;>    0 str match 4
+;;>    0 int 9
+;;>    0 str same
+;;>    0 int 2
+;;>    0 str end
+type :Key { :A ; :B = :int }
+type :Opt = [n :int? = nil, k :int = 1]
+func find (n :int) -> :int? { if n > 10 => n => nil }
+func half (n :int) -> :int? {
+    if n == 0 { return nil }
+    n // 2
+}
+func x (val p :Pos?) -> :int { if p => p.x => 0 }
+func key (k :Key?) -> :bytes {
+    match k {
+        nil => "nil key"
+        :A  => "a"
+        :B  => "b"
+    }
+}
+func sum (n :int?) -> :int {
+    if n == nil { return 0 }
+    n + 1                       ;; after the return
+}
+var n :int?
+if n { tst.int(n) } else { tst.str("none") }
+set n = 5
+if n != nil && n > 4 { tst.int(n) }
+tst.int(n! + 1)
+set n = 10
+if n == 10 { tst.str("ten") }
+set n = nil
+if n != 10 { tst.str("not ten") }
+tst.str(key(nil)) ; tst.str(key(:Key.A))
+val k :Key? = :Key.B 3
+if k ~~ :B { match k { :B => tst.int(it) ; else => tst.int(0) } }
+val t :bytes? = "text"
+if t { tst.str(t) }
+own p = :Pos ['!', x=1]
+var r :Pos? = p
+if r { tst.int(r.x) }
+set r = nil
+if !(r != nil) { tst.str("no pos") }
+if find(40) { tst.int(it) }
+val m = half(14)
+tst.int(if m => m => 0-1)
+tst.int(x(nil) + sum(nil))
+tst.int(sum(10))
+var q :int? = nil
+match q { nil => tst.str("match nil") ; else => tst.int(q) }
+set q = 4
+match q { nil => tst.int(0) ; 4 => tst.str("match 4") ; else => tst.int(it) }
+own o = :Opt [n=9]
+if o.n { tst.int(o.n) }
+own u = copy(o)
+if u ~~ o && u !~ :Opt [n=8] && u ~~ [n=9] && u.n == o.n { tst.str("same") }
+var i :int? = 0
+loop {
+    val j = i!
+    set i = j + 1
+    until i == 2
+}
+tst.int(i!)
+tst.str("end")

@@ -58,6 +58,9 @@ What is implemented:
   lost, is an error (`own` of an opaque value, only in the outermost block)
 - `~~` and `!~`: subtype, content, text, pattern, and label; `==` of records is identity
 - tuples: `-> (:int, :int)`, `val (x, _) = f()`, `(own p, val n) = f()`, `set (x, y) = (y, x)`, `t.0`
+- `:T?` for any type, and `var b :Bird??` for a reference to a task that may be kept:
+  `nil`, `if n { ... }` (also `n != nil`, `&&`, `until`, `match`), after which `n` is a
+  `:T`, `n!`, and `if f() { it }`; `val b = spawn @birds Bird(...)` is a `:Bird?`
 - expressions, with the precedences and the arithmetic of C; `if c => a => b`
 - types `:int`, `:uint`, `:i8` to `:u64`, `:float`, `:f32`, `:f64`, `:bool`, `:bytes`, and the ones of `type`
 - `:char` and `:byte`, which are `:u8`
@@ -96,6 +99,8 @@ The generated C tells the environment which events the program awaits
 (`CEU_AWAIT_pin_2`, and the list `CEU_AWAITS_pin(F)`), so that it only generates
 these.
 
+- A `:T??` has a trail, with the address of the variable, which the end of a task, normal
+  or not, uses to set it to `nil`. This is compiled only if the program has one.
 - An `emit` runs the reaction inside it, as a call. It may abort the code that
   emits, which tests this and returns. This is compiled only if there is an `emit`.
 

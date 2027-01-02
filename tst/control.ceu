@@ -31,8 +31,9 @@ func :control news () -> :int {
     b
 }
 func :control kill (t :T) -> :bool {
+    val two = (t.pub.v == 2)
     emit @t :die
-    t.pub.v == 2
+    two
 }
 func :control boom (n :int) -> :int {
     emit :x

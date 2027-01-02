@@ -1,0 +1,5 @@
+;;! line 5 : value of type :T? may be `nil`
+task T () -> :Pos -> :nil { set pub = ['!'] ; await 1s }
+pool ts :T[2]
+val t = spawn @ts T()
+tst.pos(t.pub)
