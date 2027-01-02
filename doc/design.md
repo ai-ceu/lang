@@ -573,7 +573,7 @@ and every use reads the same, with no `&`, `*`, or `->`.
 | 99 | Return of a function | of a compound type, always with a word: `-> own :Point` gives a new value, which may go to an `own`; `-> val :Point` gives a reference, which needs a `copy` to go to an `own` | new | decided |
 | 100 | Parameter           | of a compound type, always with a word: `own p :Point` is memory of the function or task, and only takes a new value or a `copy` (as a task that outlives its caller requires); `val p :Point` is a reference; a parameter of a basic type has no word, and `var` is optional | Atmos (`pin` parameter), new | decided |
 | 103 | Level of a returned reference | the result of `-> val :T` counts as a local of the block of the caller, whatever the function refers to: to keep it in an outer place, a `copy` is written | new (not the lifetimes of Rust) | decided |
-| 120 | Value of an event | what an `await` or a `loop on` receives is a reference to the value of the `emit`, valid until the next `await` of the receiver: the `emit` waits for the reactions, so the value stays in the memory of the emitter, with no copy and no counting; to keep it, a `copy` is written | Céu (a pointer does not cross an `await`) | decided |
+| 120 | Value of an event | what an `await` or a `loop on` receives is a reference to the value of the `emit`, valid until the next `await` of the receiver: the `emit` waits for the reactions, so the value stays in the memory of the emitter, with no copy and no counting; to keep it, a `copy` is written | Céu (a pointer does not cross an `await`) | open (under review: the alternative is that an `await` gives a new value, as `-> own`) |
 
 # Types
 
