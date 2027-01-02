@@ -603,6 +603,7 @@ required, and are to be reviewed when an example discusses them.
 | 144 | Emit of an environment | inside `env.step.pre` and `env.step.pos`, with the `emit` of Ceu, `emit :key.dn [key=k]`, so that the compiler checks the type of the event; not `ceu_emit` in a native body | Atmos (`emit` in a `step` written in Atmos) | decided |
 | 148 | Events of a frame | in an environment with frames (pico), in this order: the input and then `:frame [n :int, us :int]` in `env.step.pre`, the time (`:clock`) by the runtime, and `:draw` in `env.step.pos`; the names of the events are those of Atmos | Atmos (one vocabulary, and the order inside a frame) | decided |
 | 168 | Steps and `emit` | a step that emits is a `func :control` (153); it emits to all, and not to a task, and does not call another `func :control`; the pins of Arduino are still emitted in C, from the list of the pins that the program awaits (88), which Ceu has no way to traverse | new | provisional |
+| 219 | Key events | `:key.dn` and `:key.up` are `[char :int?, key :Key?, keypad :bool, raw :int, ctrl :bool, shift :bool, alt :bool, caps :bool]`: `char` is the byte of a printable key, and `key` a tag of the hierarchy `:Key` (`:Key.Enter`, `:Key.Arrow.Left`, `:Key.Ctrl.Left`); each is `nil` when the key has none (182), and a key with a char and no tag has a `nil` key, since a field has a single type; the modifiers are fields, not bits | Atmos (fields and names; there `key` is also the char) | decided |
 
 # Memory
 
