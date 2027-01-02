@@ -173,7 +173,7 @@ arduino.pin.mode(13, :output)
 
 arduino.digital.write(13) <-- arduino.digital.read(2)
 
-loop e on :pin &[n=2] {
+loop e on :pin [n=2] {
     arduino.digital.write(13, e.v)
 }
 ```
@@ -188,8 +188,8 @@ is the one of 18.
 | #  | Subject              | Decision                                                                 | Source                                   | Status      |
 |----|----------------------|--------------------------------------------------------------------------|------------------------------------------|-------------|
 | 45 | Input event          | one event type for any pin, with the value in it, `type :pin = [n :int, v :bool]`, not one event with no value per interrupt (`await INT0`, then a read) | dceu (`data`, follows 20), Atmos (events carry values) | decided |
-| 46 | Filter of an event   | a pattern in the `await` or `loop on`, `await :pin &[n=2]`, and, for what a pattern does not express, a condition after it (215) | Atmos (pattern), not Céu (`until`) | decided |
-| 47 | `&` in a pattern     | written, `&[n=2]`, as a constant record (26)                             | Atmos (idioms: the pattern is a constant table) | provisional (see Open 5) |
+| 46 | Filter of an event   | a pattern in the `await` or `loop on`, `await :pin [n=2]` (218), and, for what a pattern does not express, a condition after it (215) | Atmos (pattern), not Céu (`until`) | decided |
+| 47 | `&` in a pattern     | not written: `[n=2]` (replaced by 218)                                   | Atmos (current manual); not its idioms (`&[n=2]`) | decided |
 | 48 | Pipe into a call     | `f(a) <-- g(b)` is `f(a, g(b))`: a pipe into a call inserts the argument as the last one (`<-`, `<--`); extends 11 | Atmos | decided |
 
 # Example 6: blink 04
@@ -587,7 +587,7 @@ required, and are to be reviewed when an example discusses them.
 | 85 | Value of a task      | `await T(...)` starts a task and gives its value, `-> :int`; only as a statement, or as the whole value of a `val`, `set`, or `return`; `val e = await :key` gives the event | Atmos and Céu | provisional |
 | 86 | Conversion of numbers | implicit only when the value always fits (`u8` to `int`) or from an integer to a float (31); a literal adapts to the other type, and must fit; an operation between small integers keeps the type and wraps around | new (as Zig) | provisional |
 | 87 | Owner of the main loop | the runtime, not the environment, which gives `sleep`, `step`, and `finalize` (101) | Atmos (`sleep`, `step`, `finalize` of `env.atm`) | decided |
-| 88 | Inputs that generate events | by the existence of tags: `await :pin.2` is one event per pin, and the compiler tells the environment which events are awaited, so that it only reads (or takes interrupts of) those; `await :pin &[n=2]` remains, for a pin chosen at run time, and only then the environment watches all input pins | Céu (`input PIN_02`), Atmos (one event and a pattern) | decided |
+| 88 | Inputs that generate events | by the existence of tags: `await :pin.2` is one event per pin, and the compiler tells the environment which events are awaited, so that it only reads (or takes interrupts of) those; `await :pin [n=2]` remains, for a pin chosen at run time, and only then the environment watches all input pins | Céu (`input PIN_02`), Atmos (one event and a pattern) | decided |
 | 89 | Output with a tag    | a call with the number of the pin, given by its tag, `arduino.digital.write(:int :pin.13, v)` (177; first `:pin.13` alone), not an output event (7); the number is a constant at compile time | Atmos (call), Céu (static `OUT_13`) | decided |
 | 90 | Choice of an environment | `ceu --env=dir prog.ceu`: the directory has `env.ceu`, compiled before the program, and `env.cfg`, which says what the build needs; the compiler calls the C compiler | Atmos (`--env`, `env.atm`, `env.cfg`) | decided |
 | 91 | Division             | `/` is always a float (`7 / 2` is `3.5`), and `//` is the division of integers, which truncates towards zero (`-7 // 2` is `-3`) | Atmos (not C and Céu, where `/` of integers is an integer) | decided |
@@ -797,6 +797,7 @@ e  ~~ :Key [key=10]         ;; subtype and fields
 | 200 | Head of a `match`, with no `it` | the head may be any expression, with no name: `match f() { 10 => ... }`; to access the fields of a case, the value is named before, `val s = f()` and `match s { :Circle => print(s.r) }` (174). There is no implicit `it` in a `match`, an `if`, or any other statement (the first form of this decision, and 203 and 204, were reverted); `it` is only intended where Atmos has it, in a lambda and in the `until` of an `await`, when Ceu has them | Atmos with no lambda, C; not Kotlin (`when (val s = f())`) | decided |
 | 201 | Case with alternatives | separated by commas, `:esc, :cont, :no => ...`, which holds if the head matches any of them | Swift, Kotlin; not Rust and Python (`\|`), Atmos (a lambda with `is.in`) | decided |
 | 202 | Range as a case | postponed, until Ceu has a notation for a range and an example asks for it; until then, an `ifs` | Atmos with no lambda, C; not Rust (`3..=8`), Swift, Kotlin | decided |
+| 218 | Pattern of an `await` | what may be at the right of `~~`, with no `&`: `await :pin [n=2]` and `loop e on :pin [n=2]` awake if `e ~~ :pin [n=2]`; the pattern is a comparison of fields (193, 194), which creates no value (replaces 47) | Atmos (current manual), Erlang (`receive`); not Céu (`until`) | decided |
 | 215 | `until` and `while` of an `await` | a pattern takes a condition as its last clause, in an `await` and in a `loop on`: `await :X until it.n > 3` awakes with the first event that the pattern matches and for which the condition holds (`while`: does not hold); inside it, `it` is the event, and so is the name that the statement declares, `val e = await :X until e.n > 3`; the pattern remains, for equality (extends 46). It is the only implicit `it` of the language, for now (200) | Atmos (`until`, `while`, `it`), Céu (`v = await X until v > 3`); as the guards of Swift (`where`) and Erlang (`when`) | decided |
 | 216 | Lambdas | postponed, until an example asks for one: Ceu has no function as a value, and a lambda requires the type of a function and what it may capture with no heap; when it exists, `\{ ... }` has the implicit parameter `it`, as in Atmos | Atmos (`\{ it + 1 }`); Céu has none | postponed |
 | 217 | `it` is reserved | a keyword: a declaration of `it` is a compile error, and so is its use outside the `until` or `while` of an `await` or `loop on` (215), so that there are never two `it` in scope | Swift (`$0` is not a name); not Atmos and Kotlin (a common name, which the implicit one hides) | decided |
@@ -811,7 +812,8 @@ e  ~~ :Key [key=10]         ;; subtype and fields
 5. **Is `&` needed?** (26, 47). In Atmos, `&[...]` avoids a table in the heap
    at each evaluation. In Ceu, a temporary record is on the stack (23) and a
    pattern becomes a comparison of fields, so that `[n=2]` and `&[n=2]` cost
-   the same. The `&` may be unnecessary in a pattern, or in the language.
+   the same. In a pattern, it is not written (218); whether the language
+   needs it elsewhere is open.
 6. **A mark for a type that admits `nil`**: resolved by 182 to 184.
 7. **Value of a `watching`** (66, discarded in birds 06). In Atmos, it is a
    boolean plus the values of the block or of the pattern, which depends on
