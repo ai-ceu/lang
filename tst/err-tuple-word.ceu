@@ -1,0 +1,2 @@
+;;! line 2 : expected `own`, `val`, or `var` : have y
+(val x, y) = (1, 2)

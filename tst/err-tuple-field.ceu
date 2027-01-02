@@ -1,0 +1,3 @@
+;;! line 3 : type (:int, :int) has no field '2'
+own t = (1, 2)
+tst.int(t.2)

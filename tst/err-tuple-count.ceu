@@ -1,0 +1,2 @@
+;;! line 2 : expected 3 names for (:int, :int, :int)
+val (x, y) = (1, 2, 3)

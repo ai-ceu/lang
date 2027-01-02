@@ -1,0 +1,3 @@
+;;! line 3 : expected type (:int, :bool) : have (:int, :int)
+own t = (1, 2)
+val u (:int, :bool) = t

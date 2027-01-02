@@ -1,0 +1,63 @@
+;; Tuples: as a value, a return, an event, opened, and assigned.
+;;>    0 int 2
+;;>    0 int 10
+;;>    0 int 20
+;;>    0 int 10
+;;>    0 int 5
+;;>    0 int 2
+;;>    0 int 1
+;;>    0 pos ! 7 0
+;;>    0 int 3
+;;>    0 pos ! 1 1
+;;>    0 int 4
+;;>    0 int 9
+;;>    0 int 8
+;;>    0 float 1.5
+;;>    0 int 6
+;;>    0 int 7
+;;>    0 int 11
+;;>    0 int 12
+;;>    0 int 13
+;;>    0 str same
+type :move = (:int, :int)
+task T () -> (:int, :int) -> (:int, :bool) { set pub = (1, 2) ; (pub.1, true) }
+type :Box  = [own t (:int, :int), n :int = 0]
+func f () -> (:int, :int) { return (10, 20) }
+func g () -> (own :Pos, :int) { (:Pos ['!', x=7], 3) }
+func h (val t (:int, :int)) -> :int { t.0 + t.1 }
+val (r, _) = await T() ; tst.int(r)
+val (x, y) = f()
+tst.int(x) ; tst.int(y)
+val (z, _) = f()
+tst.int(z)
+own t = (5, (1, 2))
+tst.int(t.0) ; tst.int(t.1.1)
+set t.1.1 = 1
+tst.int(t.1.1)
+own (p, n) = g()
+tst.pos(p) ; tst.int(n)
+set p.x = 1 ; set p.y = 1
+(val q, var k) = (p, 3)
+tst.pos(q)
+set k += 1
+tst.int(k)
+var a = 8
+var b = 9
+set (a, b) = (b, a)
+tst.int(a) ; tst.int(b)
+var d :float = 0
+set (d, _) = (1.5, 2)
+tst.float(d)
+var u :u8 = 0
+set (u, a) = (6, 7)
+tst.int(u) ; tst.int(a)
+par {
+    val (i, j) = await :move
+    tst.int(i) ; tst.int(j)
+    await :never
+} with {
+    emit :move (11, 12)
+    own bx = :Box [(6, 7)]
+    tst.int(h(bx.t))
+    if bx.t ~~ (6, 7) && f() ~~ (10, 20) && f() !~ (10, 21) { tst.str("same") }
+}

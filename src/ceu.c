@@ -259,6 +259,7 @@ struct Type {
     bool   parent;      // is declared with `{ ... }`: only its subtypes have a value
     bool   comp;        // root: has a record
     bool   eq;          // has a function that compares the content
+    bool   tuple;       // RECORD: its fields are 0, 1, ...
     bool   evt;
     bool   used;        // event that the program awaits
     char   num;         // number: 'i', 'u', 'f'
@@ -312,8 +313,13 @@ static Type* type_find (const char* tag) {
     return NULL;
 }
 
+static Type* tuple (void);
+
 // The type of a declaration.
 static Type* type (void) {
+    if (accept("(")) {
+        return tuple();
+    }
     char* tag = expect_tk(T_TAG, "a type");
     Type* t = type_find(tag);
     if (t == NULL) {
@@ -363,6 +369,69 @@ static void check_word (char w, Type* t, const char* what, int lin) {
     if (!compound(t) && w=='o') {
         error(lin, "%s of type %s has no `own`", what, t->tag);
     }
+}
+
+static void type_add (Type* t, int lin);
+static void type_mark (Type* t);
+
+// The type `(:int, own :Pos)`: two with the same fields are the same type.
+static Type* tuple_type (Field* fs, int n, int lin) {
+    Buf b = {0};
+    for (int i=0; i<n; i++) {
+        char w = fs[i].word;
+        put(&b, "%s%s%s", i ? ", " : "(", w=='o' ? "own " : w=='v' ? "val " : w=='r' ? "var " : "", fs[i].type->tag);
+    }
+    put(&b, ")");
+    Type* t = type_find(b.s);
+    if (t) {
+        return t;
+    }
+    t = calloc(1, sizeof(Type));
+    *t = (Type) { .tag=b.s, .kind=RECORD, .tuple=true, .path="", .n=n };
+    static int k = 0;
+    Buf c = {0};
+    put(&c, "Ceu_tuple_%d", ++k);
+    t->c = c.s;
+    for (int i=0; i<n; i++) {
+        Buf id = {0};
+        put(&id, "_%d", i);
+        t->fs[i] = (Field) { id.s+1, fs[i].type, fs[i].word, NULL, id.s };
+    }
+    type_add(t, lin);
+    type_mark(t);
+    return t;
+}
+
+// :int, own :Pos)
+static Type* tuple (void) {
+    int   lin = T0.lin;
+    Field fs[32];
+    int   n = 0;
+    do {
+        if (n == 32) {
+            error(lin, "too many fields");
+        }
+        char  w = word();
+        Type* t = type();
+        check_word(w, t, "field", T0.lin);
+        fs[n++] = (Field) { .type=t, .word=w };
+    } while (accept(","));
+    expect(")");
+    if (n == 1) {
+        error(lin, "a tuple has two fields or more");
+    }
+    return tuple_type(fs, n, lin);
+}
+
+// x   0       after a dot: `t.0.1` is not a number
+static char* field_id (void) {
+    if (T1.tk == T_FLOAT) {
+        int n = strcspn(T1.s, ".");
+        P   -= strlen(T1.s) - n;
+        T1.s = slice(T1.s, T1.s+n);
+        T1.tk = T_INT;
+    }
+    return expect_tk(T1.tk==T_INT ? T_INT : T_ID, "a name");
 }
 
 static Field* field (Type* t, const char* id, int lin) {
@@ -665,8 +734,9 @@ static Exp exp_field (Exp e, Field* f) {
     e.s    = member(e.s, f->c);
     e.type = f->type;
     if (f->word=='v' || f->word=='r') {
-        e.s  = cat(cat("(*",e.s),")");
-        e.lo = 0;
+        e.s   = cat(cat("(*",e.s),")");
+        e.lo  = 0;
+        e.new = false;
     }
     return e;
 }
@@ -758,7 +828,7 @@ static Exp record (Type* want) {
     if (want) {
         no_parent(want, lin);
     }
-    if (want==NULL || want->kind!=RECORD) {
+    if (want==NULL || want->kind!=RECORD || want->tuple) {
         error(lin, want ? "unexpected record : expected type %s" : "unexpected record", want ? want->tag : "");
     }
     Buf  b = {0};
@@ -861,7 +931,7 @@ static Exp call_or_name (bool* call) {
         }
         while (is(".") && !T1.nl) {
             next();
-            char* x = expect_tk(T_ID, "a name");
+            char* x = field_id();
             e = exp_field(e, field(e.type,x,T0.lin));
         }
         if (!T1.nl && (is("(") || is("<-") || is("<--") || is("&"))) {
@@ -1067,7 +1137,7 @@ static char* content (Exp a, Exp b, int lin) {
         error(lin, "invalid operation : %s ~~ %s", t->tag, b.type->tag);
     }
     eq_mark(t);
-    put(&s, "ceu_eq_%s(%s, %s)", under((t->root ? t->root : t)->tag+1), hold('v',-1,a,lin), hold('v',-1,b,lin));
+    put(&s, "ceu_eq_%s(%s, %s)", (t->root ? t->root : t)->c+4, hold('v',-1,a,lin), hold('v',-1,b,lin));
     return s.s;
 }
 
@@ -1155,7 +1225,7 @@ static char* matches (Exp e, Type** as, bool* tag) {
     if (is("[") || is("&")) {
         return pattern(e);
     }
-    Exp v = binary(NULL, 4);
+    Exp v = binary(e.type, 4);
     if (compound(e.type) || compound(v.type)) {
         return content(e, v, lin);
     }
@@ -1350,6 +1420,14 @@ static bool has_val (Type* t) {
 static Exp tagged (Type* t, bool full) {
     int lin = T0.lin;
     if (t->kind == RECORD) {
+        if (t->alias && !is_record() && starts()) {     // :move (10, 20)
+            Exp e = full ? expr(t->alias) : prim(t->alias);
+            if (!sub(t, e.type)) {
+                e = as(t->alias, e, lin);
+                e.type = t;
+            }
+            return e;
+        }
         if (!is_record()) {
             error(lin, "value of type %s expects `[...]`", t->tag);
         }
@@ -1411,6 +1489,50 @@ static Exp convert (Type* t, int lin) {
     }
     put(&b, "(%s) %s", t->c, e.s);
     return (Exp) { .s=b.s, .type=t };
+}
+
+// (10, 20)      after the first value
+static Exp tuple_value (Exp e, Type* want, int lin) {
+    Field fs[32];
+    char* ss[32];
+    Exp ret = { .new=true };
+    int n = 0;
+    want = (want && want->tuple) ? want : NULL;
+    while (1) {
+        if (n == (want ? want->n : 32)) {
+            error(lin, "too many fields");
+        }
+        if (want) {
+            e = as(want->fs[n].type, e, lin);
+            fs[n] = want->fs[n];
+        } else {
+            if (e.type->c==NULL || e.type==&TNIL || e.type->kind==POOL) {
+                error(lin, "expected a value : have %s", e.type->tag);
+            }
+            fs[n] = (Field) { .type=e.type, .word=(!compound(e.type) ? 0 : e.new ? 'o' : 'v') };
+        }
+        keep(e, lin);
+        ss[n] = hold(fs[n].word, DEPTH, e, lin);
+        ret.hi = (e.hi > ret.hi) ? e.hi : ret.hi;
+        n++;
+        if (!accept(",")) {
+            break;
+        }
+        e = expr(want && n<want->n ? want->fs[n].type : NULL);
+    }
+    expect(")");
+    ret.type = want ? want : tuple_type(fs, n, lin);
+    if (n < ret.type->n) {
+        error(lin, "too few fields for %s", ret.type->tag);
+    }
+    Buf b = {0};
+    put(&b, "(%s) {", ret.type->c);
+    for (int i=0; i<n; i++) {
+        put(&b, "%s %s", i ? "," : "", ss[i]);
+    }
+    put(&b, " }");
+    ret.s = b.s;
+    return ret;
 }
 
 static Exp prim (Type* want) {
@@ -1490,7 +1612,10 @@ static Exp prim (Type* want) {
         e.s = cat(e.s[0]=='-' ? "- " : "-", e.s);
         return (e.lit || e.flit) ? e : wrap(e.s, e.type);
     } else if (accept("(")) {
-        Exp e = expr(want);
+        Exp e = expr(want && want->tuple ? want->fs[0].type : want);
+        if (is(",")) {
+            return tuple_value(e, want, lin);
+        }
         expect(")");
         if (!e.lit && !compound(e.type)) {
             Buf b = {0};
@@ -2480,28 +2605,9 @@ static int stmt_par (int trl, Par par) {
     return n;
 }
 
-static int stmt_dcl (int trl) {
-    char* kind = T0.s;
-    int   lin  = T0.lin;
-    bool  own  = !strcmp(kind, "own");
-    bool  in   = (TAB!=3 || TASK || FUNC);
-    char* id = expect_id();
-    if (is(".")) {                      // val math.pi = `:float M_PI`
-        while (accept(".")) {
-            id = cat(cat(id,"."), expect_tk(T_ID,"a name"));
-        }
-        expect("=");
-        if (T1.tk != T_NAT) {
-            expected("a native");
-        }
-        Exp e = prim(NULL);
-        var_add(id, e.s, false, e.type, lin);
-        return 0;
-    }
-    Type* t = (T1.tk == T_TAG) ? type() : NULL;
-    expect("=");
-    Exp e;
-    int n = value(trl, t, &e);
+static void dcl (char* kind, char* id, Type* t, Exp e, int lin) {
+    bool own = !strcmp(kind, "own");
+    bool in  = (TAB!=3 || TASK || FUNC);
     if (e.type->kind == POOL) {
         error(lin, "a reference to a pool is not implemented");
     }
@@ -2532,13 +2638,125 @@ static int stmt_dcl (int trl) {
         v->epoch = EPOCH;
     }
     out("%s = %s;", v->ref ? v->ref : v->c, c);
+}
+
+// Opens a tuple, whose fields are read from a copy, if it is a new value, or
+// if `all` its fields are basic. Returns if it must be closed.
+static bool tuple_open (Exp* e, int n, int lin) {
+    while (!e->type->tuple && reads(e));
+    if (!e->type->tuple) {
+        error(lin, "expected a tuple : have %s", e->type->tag);
+    }
+    if (e->type->n != n) {
+        error(lin, "expected %d names for %s", e->type->n, e->type->tag);
+    }
+    bool all = true;
+    for (int i=0; i<n; i++) {
+        all = all && !compound(e->type->fs[i].type);
+    }
+    if (e->new || all) {
+        out("{");
+        TAB++;
+        out("%s tmp = %s;", e->type->c, e->s);
+        e->s = "tmp";
+        return true;
+    }
+    return false;
+}
+
+static void tuple_close (bool open) {
+    if (open) {
+        TAB--;
+        out("}");
+    }
+}
+
+// val (x, _) = f()     (own p, val n) = f()
+static int stmt_open (int trl, char* kind) {
+    int   lin = T0.lin;
+    char* ids[32];
+    char* ks[32];
+    int   n = 0;
+    do {
+        if (n == 32) {
+            error(lin, "too many names");
+        }
+        ks[n] = kind;
+        if (is("own") || is("val") || is("var")) {
+            if (kind) {
+                error(T1.lin, "a word outside the names, or one in each, but not both");
+            }
+            next();
+            ks[n] = T0.s;
+        }
+        ids[n] = expect_id();
+        if (strcmp(ids[n],"_") ? ks[n]==NULL : ks[n]!=kind) {
+            error(T0.lin, ks[n] ? "`_` has no word" : "expected `own`, `val`, or `var` : have %s", ids[n]);
+        }
+        n++;
+    } while (accept(","));
+    expect(")");
+    expect("=");
+    Exp e;
+    int tab  = TAB;
+    int k    = value(trl, NULL, &e);
+    bool open = tuple_open(&e, n, lin);
+    for (int i=0; i<n; i++) {
+        if (strcmp(ids[i], "_")) {
+            Exp f = exp_field(e, &e.type->fs[i]);
+            bool own = (ks[i]==kind && !strcmp(ks[i],"own") && !compound(f.type));
+            int now = TAB;
+            TAB = tab;                  // is not in an inner block
+            dcl(own ? "val" : ks[i], ids[i], NULL, f, lin);
+            TAB = now;
+        }
+    }
+    tuple_close(open);
+    return k;
+}
+
+static int stmt_dcl (int trl) {
+    char* kind = T0.s;
+    int   lin  = T0.lin;
+    if (accept("(")) {
+        return stmt_open(trl, kind);
+    }
+    char* id = expect_id();
+    if (is(".")) {                      // val math.pi = `:float M_PI`
+        while (accept(".")) {
+            id = cat(cat(id,"."), expect_tk(T_ID,"a name"));
+        }
+        expect("=");
+        if (T1.tk != T_NAT) {
+            expected("a native");
+        }
+        Exp e = prim(NULL);
+        var_add(id, e.s, false, e.type, lin);
+        return 0;
+    }
+    Type* t = (T1.tk==T_TAG || is("(")) ? type() : NULL;
+    expect("=");
+    Exp e;
+    int n = value(trl, t, &e);
+    dcl(kind, id, t, e, lin);
     return n;
 }
 
 // set x = 10   set p.x += 10   set pub = [x=10]
-static int stmt_set (int trl) {
+typedef struct {
+    char* id;           // `_` has no place
+    Exp   to;
+    char  w;
+    int   level;        // of its memory
+    bool  pub;          // is the whole `pub`
+} Place;
+
+static Place place (void) {
     int   lin = T1.lin;
     char* id  = expect_id();
+    if (!strcmp(id, "_")) {
+        return (Place) { .id=id };
+    }
     Var*  v   = var_get(id);
     if (v == NULL) {
         error(lin, "variable '%s' is not declared", id);
@@ -2556,7 +2774,7 @@ static int stmt_set (int trl) {
         error(lin, "the fields of a task are immutable from outside");
     }
     while (accept(".")) {
-        name = expect_tk(T_ID, "a name");
+        name = field_id();
         Field* f = field(to.type, name, T0.lin);
         level = to.lo;
         to    = exp_field(to, f);
@@ -2567,7 +2785,58 @@ static int stmt_set (int trl) {
     if (!mut) {
         error(lin, "%s '%s' is immutable", name==id ? "variable" : "field", name);
     }
-    Type* t = to.type;
+    return (Place) { id, to, w, level, pub };
+}
+
+// set (x, y) = (y, x)
+static int set_open (int trl) {
+    int   lin = T0.lin;
+    Place ps[32];
+    Field fs[32];
+    int   n = 0;
+    bool  want = true;
+    do {
+        if (n == 32) {
+            error(lin, "too many names");
+        }
+        ps[n] = place();
+        want  = want && ps[n].to.type;
+        fs[n] = (Field) { .type=ps[n].to.type, .word=ps[n].w };
+        n++;
+    } while (accept(","));
+    expect(")");
+    expect("=");
+    Exp e;
+    int k = value(trl, (want && is("(")) ? tuple_type(fs,n,lin) : NULL, &e);
+    bool open = tuple_open(&e, n, lin);
+    for (int i=0; i<n; i++) {
+        Place* p = &ps[i];
+        if (p->to.type) {
+            Exp f = as(p->to.type, exp_field(e,&e.type->fs[i]), lin);
+            keep(f, lin);
+            char* c = hold(p->w, p->level, f, lin);
+            out("%s = %s;", (compound(p->to.type) && p->w=='r') ? addr(p->to.s) : p->to.s, c);
+        }
+        PUB = PUB || (p->pub && TAB==3+open);
+    }
+    tuple_close(open);
+    return k;
+}
+
+static int stmt_set (int trl) {
+    if (accept("(")) {
+        return set_open(trl);
+    }
+    int   lin = T1.lin;
+    Place p   = place();
+    if (p.to.type == NULL) {
+        error(lin, "`_` has no value");
+    }
+    Exp   to    = p.to;
+    char  w     = p.w;
+    int   level = p.level;
+    bool  pub   = p.pub;
+    Type* t     = to.type;
     if (!(is("=") || is("+=") || is("-=") || is("*=") || is("/=") || is("//="))) {
         expected("=");
     }
@@ -2634,7 +2903,7 @@ static int stmt_emit (int trl) {
     bool  tmp = false;
     if (evt->c) {
         Exp e;
-        if (evt->kind==NEW || is_record() || (evt->root && evt->kind==EMPTY && !starts())) {
+        if (evt->kind==NEW || evt->alias || is_record() || (evt->root && evt->kind==EMPTY && !starts())) {
             e = tagged(evt, true);
         } else if (T1.nl) {
             error(lin, "event %s expects a value", tag);
@@ -2684,6 +2953,10 @@ static int type_index (Type* t) {
     int i = 0;
     while (i<NTYPES && TYPES[i]!=t) i++;
     return i;
+}
+
+static void type_mark (Type* t) {       // see `head`
+    put(&HEAD, "\1%d\n", type_index(t));
 }
 
 // x :int   own p :Pos   y :int = 0 ]
@@ -2880,7 +3153,7 @@ static void stmt_type (void) {
         t->c = cat("Ceu_", under(tag+1));
     }
     line(&HEAD, lin);
-    put(&HEAD, "\1%d\n", type_index(t));     // see `head`
+    type_mark(t);
 }
 
 // (y :float, speed :float)
@@ -2969,6 +3242,12 @@ static void stmt_func (void) {
     params(f);
     f->word = word();
     f->ret  = type();
+    if (f->ret->tuple) {                // always a new value
+        if (f->word) {
+            error(T0.lin, "return of a tuple has no word");
+        }
+        f->word = 'o';
+    }
     check_word(f->word, f->ret, "return", T0.lin);
     struct { char* p; int lin; Tok t0, t1; } at = { P, LIN, T0, T1 };
     bool body = accept("{") && T1.tk==T_NAT;
@@ -3043,7 +3322,11 @@ static void stmt_task (void) {
     char* p  = P;
     int   l  = LIN;
     Tok   t0 = T0, t1 = T1;
-    next();
+    for (int n=0; ; ) {                 // skips a type
+        n += is("(") - is(")");
+        next();
+        if (n==0 || T1.tk==T_EOF) break;
+    }
     if (is("->")) {                     // -> :Rect -> :nil
         P = p; LIN = l; T0 = t0; T1 = t1;
         t->pub = type();
@@ -3402,6 +3685,8 @@ static int stmt_one (int trl) {
         stmt_label();
     } else if (accept("val") || accept("var") || accept("own")) {
         return stmt_dcl(trl);
+    } else if (!tail && accept("(")) {
+        return stmt_open(trl, NULL);
     } else if (accept("set")) {
         return stmt_set(trl);
     } else if (accept("emit")) {
@@ -3641,7 +3926,7 @@ static void number (FILE* o, Type* t) {
 static void layout (Buf* b, Type* t) {
     for (int i=t->n0; i<t->n; i++) {
         Field* f = &t->fs[i];
-        put(b, " %s%s %s;", f->type->c, (f->word && f->word!='o') ? "*" : "", f->id);
+        put(b, " %s%s %s%s;", f->type->c, (f->word && f->word!='o') ? "*" : "", t->tuple ? "_" : "", f->id);
     }
     if (t->pay && (t->up==NULL || t->up->pay==NULL)) {
         put(b, " %s v;", t->alias->c);
@@ -3709,7 +3994,7 @@ static void type_eq (FILE* o, Type* t) {
         Field* f = &t->fs[i];
         if (f->word=='o' || (f->word==0 && f->type->root)) {
             Type* x = f->type->root ? f->type->root : f->type;
-            fprintf(o, "    if (!ceu_eq_%s(&a->%s, &b->%s)) return false;\n", under(x->tag+1), f->c, f->c);
+            fprintf(o, "    if (!ceu_eq_%s(&a->%s, &b->%s)) return false;\n", x->c+4, f->c, f->c);
         } else if (f->type == &TBYTES) {
             fprintf(o, "    if (strcmp(a->%s, b->%s)) return false;\n", f->c, f->c);
         } else {
@@ -3761,7 +4046,7 @@ static void head (FILE* o) {
             Type* t = TYPES[strtol(p+1,&p,10)];
             type_c(o, t);
             if (t->eq) {
-                fprintf(o, "static bool ceu_eq_%s (%s* a, %s* b) {\n", under(t->tag+1), t->c, t->c);
+                fprintf(o, "static bool ceu_eq_%s (%s* a, %s* b) {\n", t->c+4, t->c, t->c);
                 if (t->root) {
                     fprintf(o, "    if (a->tag != b->tag) return false;\n");
                 }

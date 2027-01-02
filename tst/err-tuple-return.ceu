@@ -1,0 +1,2 @@
+;;! line 2 : return of a tuple has no word
+func f () -> own (:int, :int) { (1, 2) }

@@ -1,0 +1,2 @@
+;;! line 2 : a word outside the names, or one in each, but not both
+val (own x, y) = (1, 2)

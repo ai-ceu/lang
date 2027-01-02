@@ -57,6 +57,7 @@ What is implemented:
   reference that leaves the block of its memory, or that is used after the event is
   lost, is an error (`own` of an opaque value, only in the outermost block)
 - `~~` and `!~`: subtype, content, text, pattern, and label; `==` of records is identity
+- tuples: `-> (:int, :int)`, `val (x, _) = f()`, `(own p, val n) = f()`, `set (x, y) = (y, x)`, `t.0`
 - expressions, with the precedences and the arithmetic of C; `if c => a => b`
 - types `:int`, `:uint`, `:i8` to `:u64`, `:float`, `:f32`, `:f64`, `:bool`, `:bytes`, and the ones of `type`
 - `:char` and `:byte`, which are `:u8`
