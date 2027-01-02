@@ -1,0 +1,7 @@
+;;>  300 int 1
+;;>  600 str a
+task T () -> :int { val e = await :key ; e.n }
+val x = await T()
+tst.int(x)
+await :tick
+tst.str("a")

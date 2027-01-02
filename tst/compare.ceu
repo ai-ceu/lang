@@ -72,8 +72,8 @@ func name (val e :Ev) -> :bytes {
 }
 tst.str(name(:Ev.Quit [])) ; tst.str(name(e)) ; tst.str(name(:Ev.Key [1]))
 match p { q => tst.str("here") ; else => tst.str("no") }
-val it = await :tick
-match it {
+val tk = await :tick
+match tk {
     1 => tst.str("no")
-    else => tst.int(it)
+    else => tst.int(tk)
 }

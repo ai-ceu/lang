@@ -1,0 +1,4 @@
+;;! line 4 : reference 'e' is lost
+val e = await :key
+tst.int(e.n)
+await :key until it.n == e.n

@@ -1,0 +1,2 @@
+;;! line 2 : type :A.B has subtypes, so it has no value
+type :A { :B as 2 { :C } }

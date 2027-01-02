@@ -1,3 +1,3 @@
-;;! line 3 : variable 'it' is not declared
+;;! line 3 : unexpected `it`
 val n = 1
 match n+1 { 2 => tst.int(it) ; else => tst.int(0) }

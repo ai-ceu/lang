@@ -209,7 +209,12 @@ static char* expect_tk (TK tk, const char* s) {
     next();
     return T0.s;
 }
+static bool IT = false;         // in the condition of an `await`
+
 static char* expect_id (void) {
+    if (is("it") && !IT) {
+        error(T1.lin, "unexpected `it` : it is only in the `until` or `while` of an `await`");
+    }
     static const char* KEYS[] = {
         "await", "break", "copy", "else", "emit", "false", "func", "goto", "if", "ifs", "import", "in",
         "loop", "match", "nil", "on", "own", "par", "pool", "return", "set", "spawn", "task", "true", "type", "until", "val", "var", "watching",
@@ -1688,7 +1693,7 @@ static Exp wrap (char* s, Type* t) {
 }
 
 
-// Has an external value in all its subtypes?
+// Has an external value, or all its subtypes do?
 static bool has_val (Type* t) {
     bool subs = false;
     for (int i=0; i<NTYPES; i++) {
@@ -2216,14 +2221,57 @@ static Type* event (void) {
     return t;
 }
 
-// &[n=2]  -->  !(evt->n == 2 && ...)      NULL: no pattern
-static char* await_pattern (Type* evt) {
-    if (!is_record()) {
-        return NULL;
+static char* NAME = NULL;       // the one that `val e = await ...` declares
+
+static void event_var (char* id, Exp e, int lin) {
+    Var* v = var_add(id, e.s, false, e.type, lin);
+    v->ref   = compound(e.type) ? addr(e.s) : NULL;
+    v->lim   = e.lim;
+    v->epoch = EPOCH;
+}
+
+// &[n=2]            -->  !(evt->n == 2 && ...)
+// until it.n > 3    -->  !(evt->n > 3)         NULL: takes any event
+//
+// The event is `it`, and also `id`. The condition runs after the `await`.
+static char* await_filter (Type* evt, char* id) {
+    int lin = T1.lin;
+    Buf b   = {0};
+    Exp e   = { .type=evt };
+    if (evt->c) {
+        Buf s = {0};
+        put(&s, "(*(%s*)ceu_val)", evt->c);
+        e.s   = s.s;
+        e.lim = compound(evt);
     }
-    Buf e = {0}, b = {0};
-    put(&e, "(*(%s*)ceu_val)", evt->c);
-    put(&b, "!(%s)", pattern((Exp) { .s=e.s, .type=evt }));
+    if (is_record()) {
+        put(&b, "!(%s)", pattern(e));
+    }
+    bool until = is("until");
+    if (!T1.nl && (until || is("while"))) {
+        next();
+        int   old   = NVARS;
+        int   epoch = EPOCH;
+        Fact* facts = FACTS;
+        yield();
+        if (evt->c) {
+            event_var("it", e, lin);
+            if (id) {
+                event_var(id, e, lin);
+            }
+        }
+        int l = T1.lin;
+        IT = (evt->c != NULL);
+        char* c = cond(expr(NULL), l).s;
+        IT = false;
+        if (CALL) {
+            error(l, "a call of a `func :control` must be a whole statement or value");
+        }
+        put(&b, "%s%s(%s)", b.s ? " || " : "", until ? "!" : "", c);
+        NVARS = old;
+        EPOCH = epoch;
+        FACTS = facts;
+    }
     return b.s;
 }
 
@@ -2343,10 +2391,12 @@ static int called (int trl, Exp* e, int lin) {
 
 static char* instance (int trl, Task* t);
 
-// await 1s   await :key &[n=2]   await T(10)
+// await 1s   await :key &[n=2]   await :key until it.n>2   await T(10)
 // The value, if `e` is not NULL: of the event, or the one that the task returns.
 static int stmt_await (int trl, Exp* e) {
     no_loop_on("await");
+    char* id = NAME;
+    NAME = NULL;
     if (e) {
         *e = (Exp) { .s=NULL, .type=&TNIL };
     }
@@ -2358,7 +2408,7 @@ static int stmt_await (int trl, Exp* e) {
             return 0;
         }
         Type* evt = event();
-        char* pat = await_pattern(evt);
+        char* pat = await_filter(evt, id);
         int lbl = NLBLS++;
         if (pat) {
             out("do {");
@@ -2392,6 +2442,7 @@ static int stmt_await (int trl, Exp* e) {
         out("while (%s.trl < CEU_DEAD) {", v);
         out("    ceu_await(%s, EVT_TASK, %d); return; case %d:;", trail(trl+t->trails), lbl, lbl);
         out("}");
+        stop(trl, t->trails);           // they belong to the task
         NEVER = (t->f.ret == NULL);
         if (e && t->f.ret) {
             *e = (Exp) { .s=cat(v,".ret"), .type=t->f.ret, .new=compound(t->f.ret), .hi=refers(t->f.ret)*DEPTH };
@@ -2531,7 +2582,7 @@ static int stmt_loop (int trl) {
     expect("on");
     if (T1.tk == T_TAG) {
         Type* evt = event();
-        char* pat = await_pattern(evt);
+        char* pat = await_filter(evt, id);
         int   lbl = NLBLS++;
         out("while (1) {");
         TAB++;
@@ -3210,6 +3261,7 @@ static int stmt_dcl (int trl) {
         e = as(t, (Exp) { .s="nil", .type=&TNIL }, lin);
     } else {
         expect("=");
+        NAME = is("await") ? id : NULL;
         n = value(trl, t, &e);
     }
     h = HOLD - h;
@@ -3565,12 +3617,13 @@ static void type_body (Type* t, int lin) {
             }
         }
     }
-    bool subs = false;
     if (!T1.nl && accept("as")) {
         Exp e = expr(NULL);
-        subs  = !T1.nl && is("{");
+        if (!T1.nl && is("{")) {
+            error(lin, "type %s has subtypes, so it has no value", t->tag);
+        }
         t->val = e.s;
-        if (!inner && !subs) {          // type :output as `:int OUTPUT`
+        if (!inner) {          // type :output as `:int OUTPUT`
             if (t->kind != EMPTY) {
                 error(lin, "type %s with a value and `as` is not implemented", t->tag);
             }
@@ -3604,6 +3657,9 @@ static void type_body (Type* t, int lin) {
         int l = T1.lin;
         int i = NTYPES;
         type_sub(t, cat(cat(t->tag,"."), expect_tk(T_TAG,"a tag")+1), l);
+        if (TYPES[i]->parent) {
+            continue;
+        }
         if (TYPES[i]->val==NULL && val) {
             Buf b = {0};
             if (is_int(val)) {

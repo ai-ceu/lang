@@ -1,0 +1,3 @@
+;;! line 3 : expected type :bool
+tst.int(1)
+await :key until it.n
