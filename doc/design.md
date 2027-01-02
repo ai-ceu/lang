@@ -579,6 +579,8 @@ and every use reads the same, with no `&`, `*`, or `->`.
 | 100 | Parameter           | of a compound type, always with a word: `own p :Point` is memory of the function or task, and only takes a new value or a `copy` (as a task that outlives its caller requires); `val p :Point` is a reference; a parameter of a basic type has no word, and `var` is optional | Atmos (`pin` parameter), new | decided |
 | 103 | Level of a returned reference | the result of `-> val :T` counts as a local of the block of the caller, whatever the function refers to: to keep it in an outer place, a `copy` is written | new (not the lifetimes of Rust) | decided |
 | 120 | Value of an event | what an `await` or a `loop on` receives is a reference to the value of the `emit`, valid until the next `await` of the receiver: the `emit` waits for the reactions, so the value stays in the memory of the emitter, with no copy and no counting; to keep it, a `copy` is written | Céu (a pointer does not cross an `await`) | open (under review: the alternative is that an `await` gives a new value, as `-> own`) |
+| 151 | Reference to a task | `:T` is a reference in hand, as the result of a `spawn` or the variable of `loop b in birds`: it is valid until the next statement that yields control (`await`, `emit`, `spawn`, or a call of a function that has one), and may not be kept across it | Céu (a pointer does not cross a yielding statement) | decided |
+| 152 | `:T?` of a task | a reference that may be kept, in a variable, a field, or a vector, also in a block outside the one of the task: it becomes `nil` from outside, when the task terminates, while a `:T` is only `nil` by an assignment. Each `own` that holds such references has one hidden trail in its block, which awakes when a task of that type terminates, before the other trails, and sets to `nil` the references to it. An access is direct, and `nil` is the error of 57 and 58. No generation number, no counting, and no `set :out` | Céu (`var&?`), Atmos (`set :out`, in its first form) | decided |
 
 # Types
 
@@ -664,12 +666,7 @@ own t = (10, 20)            ;; the memory of the tuple, as of any compound
     - B. nominal record with `opt` fields, tested by the receiver (Céu,
       `var? int`)
     - C. dynamic hash table, checked at run time (Atmos)
-2. **Reference to a task of an inner block** (`set :out` of Atmos, not used
-   in birds 01). It is not possible as in Atmos, where the reference remains
-   valid after the block ends (a void task), since the memory of a task is
-   now in its block. Céu has an equivalent: `var&? T t = spawn T()`, an
-   optional reference that is unset when the task terminates, and that must
-   be tested before each use.
+2. **Reference to a task of an inner block**: resolved by 152.
 3. **Records of a fixed type** (8): how a type is declared, and the meaning of
    the modes `'!'` and `'%'`.
 4. **Public fields of a task**: resolved by 110 to 113.
