@@ -1,0 +1,3 @@
+;;! line 3 : a call of a `func :control` must be a whole
+func :control f () -> :bool { emit :none ; true }
+if f() { tst.int(1) }

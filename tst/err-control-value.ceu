@@ -1,0 +1,3 @@
+;;! line 3 : a call of a `func :control` must be a whole
+func :control f () -> :int { emit :none ; 1 }
+val x = 1 + f()

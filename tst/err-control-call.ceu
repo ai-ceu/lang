@@ -1,0 +1,3 @@
+;;! line 3 : `func :control` in a function requires `func :control`
+func :control f () -> :nil { emit :none }
+func g () -> :nil { f() }

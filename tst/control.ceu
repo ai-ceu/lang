@@ -1,0 +1,73 @@
+;; A function that yields control: `emit` and `spawn`, and who calls it.
+;;>    0 int 1
+;;>    0 int 2
+;;>    0 int 3
+;;>    0 int 10
+;;>    0 int 20
+;;>    0 str killed 2
+;;>    0 int 42
+;;>    0 str out
+;;>    0 int 1
+;;>    0 str end
+type :die
+type :x
+type :n = [v :int]
+task T (v :int) -> :n -> :nil {
+    set pub = [v=v]
+    tst.int(v)
+    await :die
+    if pub.v == 2 { tst.str("killed 2") }
+}
+pool ts :T[4]
+func :control new (v :int) -> :int {
+    spawn @ts T(v)
+    v * 10
+}
+func :control news () -> :int {
+    val a = new(1)
+    val b = new(2)
+    val c = new(3)
+    tst.int(a)
+    b
+}
+func :control kill (t :T) -> :bool {
+    emit @t :die
+    t.pub.v == 2
+}
+func :control boom (n :int) -> :int {
+    emit :x
+    tst.str("no 1")
+    n
+}
+func :control boom2 () -> :nil {
+    val x = boom(1)
+    tst.str("no 2")
+}
+val b = news()
+tst.int(b)
+loop t in ts {
+    if t.pub.v == 2 {
+        val ok = kill(t)
+        tst.int(if ok => 42 => 0)
+    }
+}
+watching :x {
+    par {
+        boom2()
+        tst.str("no 3")
+    } with {
+        tst.str("no 4")
+    }
+}
+tst.str("out")
+task U () -> :int {
+    var k = 1
+    watching :x {
+        set k = boom(5)
+        tst.str("no 5")
+    }
+    k
+}
+val u = await U()
+tst.int(u)
+tst.str("end")

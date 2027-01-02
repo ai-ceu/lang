@@ -25,7 +25,8 @@ The runtime has the main loop. Each round calls:
 1. `func env.sleep (dt :int) -> :int`, which waits up to `dt` microseconds, the
    time until the next timer (-1: none), or until an input, and returns the time
    that passed
-2. `func env.step.pre () -> :nil`, which emits the input
+2. `func env.step.pre () -> :nil`, which emits the input,
+   with the `emit` of Ceu (`func :control env.step.pre`)
 3. the timers, and `:clock`
 4. `func env.step.pos () -> :nil`, which draws
 
@@ -58,6 +59,7 @@ What is implemented:
   value, and `await :pin.2` or `await :pin`
 - conversions, `:int v`, `:int pin`
 - `type`, native literals, and `func`, with a body in Ceu or native
+- `func :control f (b :Bird) -> ...`, which may have `emit` and `spawn @ts T()`
 - calls, pipes `<-` and `<--`, and records where a type is expected
 - `import math`
 

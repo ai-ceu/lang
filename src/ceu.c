@@ -366,7 +366,7 @@ static Var VARS[256];       // the visible ones, the innermost last
 static int NVARS = 0;
 static int NDCLS = 0;       // all variables, to have unique names in C
 
-typedef struct { char* id; char* c; char* ids[16]; Type* pars[16]; int n; Type* ret; char words[16], word; } Func;
+typedef struct { char* id; char* c; char* ids[16]; Type* pars[16]; int n; Type* ret; char words[16], word; bool control; } Func;
 
 static Func FUNCS[256];     // from the environment
 static int  NFUNCS = 0;
@@ -385,6 +385,10 @@ static Task  TASKS[64];
 static int   NTASKS = 0;
 static Task* TASK = NULL;   // being compiled
 static Func* FUNC = NULL;   // being compiled
+static bool STEP = false;   //  a step of an environment: no trail runs it
+static int  TRL  = 0;       // trail of the statement
+static char* CALL = NULL;   // call of a `func :control` still to be generated
+static char* trail (int trl);
 
 // The output, in this order; inside a task or a function, DCLS and CODE are its own.
 static Buf HEAD, STRUCTS, DCLS, BODIES, CODE;
@@ -719,7 +723,7 @@ static bool arg (Buf* b, Func* f, int i, int level) {
     }
     int lin = T1.lin;
     Exp e = expr_as(f->pars[i]);
-    if (level != -1) {
+    if (level!=-1 || f->control) {
         keep(e, lin);
     }
     put(b, "%s%s", i ? ", " : "", hold(f->words[i], level, e, lin));
@@ -777,6 +781,9 @@ static Exp call_or_name (bool* call) {
     int  n   = 0;
     bool tmp = false;
     put(&b, "%s(", f->c);
+    if (f->control) {
+        put(&b, "%s%s", trail(TRL), f->n ? ", " : "");
+    }
     if (is("(") && !T1.nl) {
         *call = true;
         next();
@@ -806,6 +813,12 @@ static Exp call_or_name (bool* call) {
         e.s   = e.new ? b.s : cat(cat("(*",b.s),")");
         e.hi  = (!e.new || refers(f->ret)) ? DEPTH : 0;
         e.tmp = tmp && (!e.new || refers(f->ret));
+    }
+    if (f->control) {
+        if (CALL) {
+            error(lin, "a call of a `func :control` must be a whole statement or value");
+        }
+        CALL = e.s;
     }
     return e;
 }
@@ -1093,7 +1106,9 @@ static int block (int trl);
 
 static char* trail (int trl) {
     Buf b = {0};
-    if (TASK == NULL) {
+    if (FUNC) {
+        put(&b, "trl");
+    } else if (TASK == NULL) {
         put(&b, "%d", trl);
     } else if (trl == 0) {
         put(&b, "self->trl");
@@ -1162,6 +1177,17 @@ static void pub_set (const char* s) {
     }
 }
 
+// Statements that yield control, and may abort the code that runs them.
+static void control (const char* s) {
+    if (FUNC && !FUNC->control) {
+        error(T0.lin, "`%s` in a function requires `func :control`", s);
+    }
+    pub_set(s);
+    if (!STEP) {
+        EMIT = EMITS = true;
+    }
+}
+
 static void no_loop_on (const char* s) {
     no_func(s);
     pub_set(s);
@@ -1181,11 +1207,59 @@ static Task* task_get (const char* id) {
 
 // The code that runs may be aborted by what it starts, if this has an `emit`:
 // `busy` marks a trail that only it uses, and `back` tests the mark.
+//
+// A `func :control` receives the trail of the call, which has the mark.
 static void busy (int trl) {
-    out("ceu_trails[%s].evt = EVT_BUSY;", trail(trl));
+    if (!FUNC) {
+        out("ceu_trails[%s].evt = EVT_BUSY;", trail(trl));
+    }
 }
+
+// return   return (long) {0}
+static char* leave_func (void) {
+    Type* t = FUNC ? FUNC->ret : &TNIL;
+    if (t == &TNIL) {
+        return "return";
+    }
+    return cat(cat(cat("return (",t->c), (compound(t) && FUNC->word!='o') ? "*" : ""), ") {0}");
+}
+
 static void back (int trl) {
-    out("if (!ceu_back(%s)) return;", trail(trl));
+    if (STEP) {
+        return;
+    } else if (FUNC) {
+        out("if (ceu_trails[trl].evt != EVT_BUSY) %s;", leave_func());
+    } else {
+        out("if (!ceu_back(%s)) return;", trail(trl));
+    }
+}
+
+// Generates the call of a `func :control`, if `e` is one. Returns the trails.
+static int called (int trl, Exp* e, int lin) {
+    if (CALL == NULL) {
+        return 0;
+    }
+    if (e->s != CALL) {
+        error(lin, "a call of a `func :control` must be a whole statement or value");
+    }
+    if (STEP) {
+        error(lin, "a call of a `func :control` in a step is not implemented");
+    }
+    control("func :control");
+    CALL = NULL;
+    busy(trl);
+    if (e->type == &TNIL) {
+        out("%s;", e->s);
+    } else {
+        bool ref = compound(e->type) && !e->new;
+        Var* v = var_mem("ret", false, e->type, ref, lin);
+        NVARS--;
+        out("%s = %s;", ref ? v->ref : v->c, ref ? addr(e->s) : e->s);
+        e->s = v->c;
+    }
+    back(trl);
+    yield();
+    return 1;
 }
 
 static char* instance (int trl, Task* t);
@@ -1264,7 +1338,9 @@ static int value (int trl, Type* to, Exp* e) {
             error(lin, "`await` has no value");
         }
     } else {
+        TRL = trl;
         *e = expr(to);
+        n  = called(trl, e, lin);
     }
     if (to) {
         check(to, *e, lin);
@@ -1832,9 +1908,7 @@ static int stmt_set (int trl) {
 
 // emit :key [n=1]   emit @b :collided   emit @task :collided
 static int stmt_emit (int trl) {
-    no_func("emit");
-    pub_set("emit");
-    EMIT = EMITS = true;
+    control("emit");
     char* to = NULL;
     Type* ref = NULL;
     if (accept("@")) {
@@ -1846,6 +1920,9 @@ static int stmt_emit (int trl) {
         }
         to  = e.s;
         ref = e.type;
+        if (STEP) {
+            error(lin, "`emit` to a task in a step is not implemented");
+        }
     }
     char* tag = expect_tk(T_TAG, "an event");
     int   lin = T0.lin;
@@ -1860,25 +1937,36 @@ static int stmt_emit (int trl) {
     } else {
         put(&dst, "0, CEU_ALL");
     }
-    if (t->c == NULL) {
-        out("if (!ceu_emit_at(%s, EVT_%s, NULL, %s)) return;", trail(trl), under(tag+1), dst.s);
-        return 1;
+    char* val = "NULL";
+    bool  tmp = false;
+    if (t->c) {
+        if (T1.nl) {
+            error(lin, "event %s expects a value", tag);
+        }
+        Exp e = expr_as(t);
+        tmp = !compound(t) || e.new;
+        val = tmp ? "&val" : addr(e.s);     // no copy: the event refers to it
+        if (tmp) {
+            out("{");
+            TAB++;
+            out("%s val = %s;", t->c, e.s);
+        }
+        if (evt->kind == SUB) {
+            out("val.tag = %s;", evt->val);
+        }
     }
-    if (T1.nl) {
-        error(lin, "event %s expects a value", tag);
+    if (STEP) {
+        out("ceu_emit(EVT_%s, %s);", under(tag+1), val);
+    } else {
+        out("if (!ceu_emit_at(%s, EVT_%s, %s, %s)) %s;", trail(trl), under(tag+1), val, dst.s, leave_func());
+        if (FUNC) {
+            out("ceu_trails[trl].evt = EVT_BUSY;");
+        }
     }
-    Exp e = expr_as(t);
-    if (compound(t) && !e.new) {        // the event refers to the same memory
-        out("if (!ceu_emit_at(%s, EVT_%s, %s, %s)) return;", trail(trl), under(tag+1), addr(e.s), dst.s);
-        return 1;
+    if (tmp) {
+        TAB--;
+        out("}");
     }
-    out("{");
-    out("    %s val = %s;", t->c, e.s);
-    if (evt->kind == SUB) {
-        out("    val.tag = %s;", evt->val);
-    }
-    out("    if (!ceu_emit_at(%s, EVT_%s, &val, %s)) return;", trail(trl), under(tag+1), dst.s);
-    out("}");
     return 1;
 }
 
@@ -2010,7 +2098,12 @@ static void params (Func* f) {
         }
         f->words[f->n] = word();
         f->ids[f->n]   = expect_id();
-        f->pars[f->n]  = type();
+        Task* t = (T1.tk==T_TAG && type_find(T1.s)==NULL) ? task_get(T1.s+1) : NULL;
+        if (t) {                        // b :Bird
+            next();
+            REFS = true;
+        }
+        f->pars[f->n] = t ? &t->ref : type();
         check_word(f->words[f->n], f->pars[f->n], "parameter", T0.lin);
         f->n++;
         if (!is(")")) {
@@ -2035,7 +2128,9 @@ static void par_var (Func* f, int i, Var* v) {
 
 static void func_head (Buf* b, Func* f, int lin) {
     bool ref = compound(f->ret) && f->word!='o';
-    put(b, "static %s%s %s (%s", f->ret->c, ref ? "*" : "", f->c, f->n ? "" : "void");
+    bool trl = f->control && !STEP;
+    put(b, "static %s%s %s (%s", f->ret->c, ref ? "*" : "", f->c,
+        trl ? (f->n ? "int trl, " : "int trl") : f->n ? "" : "void");
     for (int i=0; i<f->n; i++) {
         bool  ref = par_ref(f, i);
         char* id  = f->ids[i];
@@ -2051,6 +2146,10 @@ static void func_head (Buf* b, Func* f, int lin) {
 static void stmt_func (void) {
     outermost("func");
     int   lin = T0.lin;
+    bool  ctl = (T1.tk==T_TAG && !strcmp(T1.s,":control"));
+    if (ctl) {
+        next();
+    }
     char* id  = expect_id();
     while (accept(".")) {
         id = cat(cat(id,"."), expect_tk(T_ID,"a name"));
@@ -2059,6 +2158,7 @@ static void stmt_func (void) {
         if (ENV == 0) {
             error(lin, "'%s' must be in an environment", id);
         }
+        STEP = !strncmp(id, "env.step.", 9);
         Buf b = {0};
         put(&b, "env%d%s", ENV, id+3);
         id = b.s;
@@ -2071,14 +2171,18 @@ static void stmt_func (void) {
     }
     Func* f   = &FUNCS[NFUNCS++];
     int   old = NVARS;
-    *f = (Func) { .id=id, .c=cat("f_",under(id)) };
+    *f = (Func) { .id=id, .c=cat("f_",under(id)), .control=ctl };
     params(f);
     f->word = word();
     f->ret  = type();
     check_word(f->word, f->ret, "return", T0.lin);
-    if (is("{") && P[strspn(P," \t\n")] == '`') {
+    struct { char* p; int lin; Tok t0, t1; } at = { P, LIN, T0, T1 };
+    bool body = accept("{") && T1.tk==T_NAT;
+    if (body) {
         next();
-        next();
+        body = is("}");                 // only a native
+    }
+    if (body) {
         char* s = T0.s;
         if (*s != ':') {
             line(&HEAD, lin);
@@ -2088,14 +2192,17 @@ static void stmt_func (void) {
                 (compound(f->ret) && f->word!='o') ? cat(cat("&(",c),")") : c);
             expect("}");
             NVARS = old;
+            STEP  = false;
             return;
         }
         error(T0.lin, "unexpected type in the native of a function");
     }
+    P = at.p; LIN = at.lin; T0 = at.t0; T1 = at.t1;
 
     Buf dcls = DCLS, code = CODE, head = {0};
     int tab  = TAB;
     DCLS = CODE = (Buf) {0};
+    bool emit = EMIT;
     FUNC  = f;
     TAB   = 0;
     DEPTH = 1;
@@ -2108,7 +2215,8 @@ static void stmt_func (void) {
     }
     line(&BODIES, lin);
     put(&BODIES, "%s) {\n%s%s}\n\n", head.s, DCLS.s ? DCLS.s : "", CODE.s ? CODE.s : "");
-    DCLS = dcls; CODE = code; NVARS = old; TAB = tab; FUNC = NULL; DEPTH = 0;
+    DCLS = dcls; CODE = code; NVARS = old; TAB = tab; FUNC = NULL; DEPTH = 0; STEP = false;
+    EMIT = emit;
     NEVER = false;
 }
 
@@ -2130,6 +2238,11 @@ static void stmt_task (void) {
     Func* f = &t->f;
     *t = (Task) { .f={.id=id} };
     params(f);
+    for (int i=0; i<f->n; i++) {
+        if (f->pars[i]->kind == TASKREF) {
+            error(lin, "a reference to a task as a parameter of a task is not implemented");
+        }
+    }
     Buf ref = {0};
     put(&ref, "struct Ceu_task_%s*", id);
     t->ref = (Type) { .tag=cat(":",id), .c=ref.s, .kind=TASKREF, .task=t };
@@ -2296,7 +2409,9 @@ static char* instance (int trl, Task* t) {
 // spawn Bird(0.33, 0.15)           the memory is static, or in the parent task
 // spawn @birds Bird(0.33, 0.15)    does nothing if the pool is full
 static int stmt_spawn (int trl) {
-    no_func("spawn");
+    if (FUNC && !FUNC->control) {
+        control("spawn");
+    }
     int   lin  = T0.lin;
     Type* pool = NULL;
     char* v    = NULL;
@@ -2320,10 +2435,10 @@ static int stmt_spawn (int trl) {
         error(lin, "expected task '%s' : have '%s'", pool->task->f.id, id);
     }
     if (t->emits) {
-        pub_set("spawn");
-        EMIT = true;
+        control("spawn");
     }
     if (pool == NULL) {
+        no_func("spawn` with no pool, as `spawn @ts T()");
         if (t->emits) {
             busy(trl + t->trails);
         }
@@ -2377,6 +2492,10 @@ static int stmt_one (int trl) {
     TAIL = false;
     line(&CODE, T1.lin);
     NEVER = false;
+    TRL   = trl;
+    if (CALL) {
+        error(T1.lin, "a call of a `func :control` must be a whole statement or value");
+    }
     if (accept("await")) {
         int n = stmt_await(trl, NULL);
         yield();
@@ -2423,15 +2542,22 @@ static int stmt_one (int trl) {
     } else if (tail) {
         int   lin = T1.lin;
         Func* f   = FUNC ? FUNC : &TASK->f;
-        finish(result(f, expr_as(f->ret), lin));
+        Exp   e   = expr_as(f->ret);
+        int   n   = called(trl, &e, lin);
+        finish(result(f, e, lin));
+        return n;
     } else if (T1.tk == T_ID) {
         int   lin = T1.lin;
         bool  call;
-        char* s   = call_or_name(&call).s;
+        Exp   e   = call_or_name(&call);
         if (!call) {
             error(lin, "expected a statement");
         }
-        out("%s;", s);
+        int n = called(trl, &e, lin);
+        if (n == 0) {
+            out("%s;", e.s);
+        }
+        return n;
     } else {
         expected("a statement");
     }
@@ -2471,6 +2597,9 @@ static int stmt (int trl, bool value) {
 
     HOLD = 0;
     int n = stmt_one(trl);
+    if (CALL) {
+        error(T0.lin, "a call of a `func :control` must be a whole statement or value");
+    }
     if (where) {
         if (!is("where")) {
             expected("where");

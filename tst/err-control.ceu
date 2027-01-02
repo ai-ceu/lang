@@ -1,0 +1,2 @@
+;;! line 2 : `emit` in a function requires `func :control`
+func f () -> :nil { emit :none }

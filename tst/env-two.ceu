@@ -1,15 +1,22 @@
 ;;@ --env=tst/env2
-;;>  300 pre
+;;>  300 int 300
+;;>  300 str odd
 ;;>  300 int 300000
 ;;>  300 pos
-;;>  600 pre
+;;>  600 int 600
 ;;>  600 int 300000
 ;;>  600 pos
 ;;>  900 int 300000
 ;;> 2100 finalize
-var n = 0
-loop us on :clock {
-    tst.int(us)
-    set n += 1
-    until (n == 3)
+par {
+    loop e on :step { tst.int(e.ms) }
+} with {
+    loop on :odd { tst.str("odd") }
+} with {
+    var n = 0
+    loop us on :clock {
+        tst.int(us)
+        set n += 1
+        until (n == 3)
+    }
 }

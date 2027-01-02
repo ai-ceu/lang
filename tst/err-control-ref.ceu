@@ -1,0 +1,4 @@
+;;! line 4 : reference 'e' is lost
+func :control f () -> :nil { emit :none }
+val e = await :key ; f()
+tst.int(e.n)
