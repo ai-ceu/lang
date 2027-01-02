@@ -798,6 +798,7 @@ e  ~~ :Key [key=10]         ;; subtype and fields
 | 201 | Case with alternatives | separated by commas, `:esc, :cont, :no => ...`, which holds if the head matches any of them | Swift, Kotlin; not Rust and Python (`\|`), Atmos (a lambda with `is.in`) | decided |
 | 202 | Range as a case | postponed, until Ceu has a notation for a range and an example asks for it; until then, an `ifs` | Atmos with no lambda, C; not Rust (`3..=8`), Swift, Kotlin | decided |
 | 215 | `until` and `while` of an `await` | a pattern takes a condition as its last clause, in an `await` and in a `loop on`: `await :X until it.n > 3` awakes with the first event that the pattern matches and for which the condition holds (`while`: does not hold); inside it, `it` is the event, and so is the name that the statement declares, `val e = await :X until e.n > 3`; the pattern remains, for equality (extends 46). It is the only implicit `it` of the language, for now (200) | Atmos (`until`, `while`, `it`), Céu (`v = await X until v > 3`); as the guards of Swift (`where`) and Erlang (`when`) | decided |
+| 216 | Lambdas | postponed, until an example asks for one: Ceu has no function as a value, and a lambda requires the type of a function and what it may capture with no heap; when it exists, `\{ ... }` has the implicit parameter `it`, as in Atmos | Atmos (`\{ it + 1 }`); Céu has none | postponed |
 
 # Open
 
