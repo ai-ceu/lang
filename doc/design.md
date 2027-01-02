@@ -643,6 +643,7 @@ A type is extended from outside with its whole name,
 | 161 | Value of a type | `:Pos [x=1, y=2]`, with the tag before the record; the tag is omitted when the context gives the type (16), as a declaration with a type, `own q :Pos = [x=1, y=2]`, or an argument; with subtypes, the tag is written where it chooses one, `emit :Event.Key [key=10]` (confirms that part of 74) | dceu (notation); not Rust (`Pos { x: 1 }`, always) | decided |
 | 162 | Values with no name | in `[...]`, the values with no name come first, in the order of the fields, and the others have names: `:Pos [1, 2]`, `['%', x=0, y=0.5]` (confirms that part of 74) | dceu (`:Pos [1,2]`), Atmos | decided |
 | 163 | Type of a character | `:char` and `:byte` are two names of the same type, `:u8`, with no conversion between them: `:char` for a text, `:char[]`, and `:byte` for raw data, `buf :byte[64]`; `'%'` is a `:char`, not an `int` (replaces that part of 75, and the `:bytes` of 69) | C (`char`, `uint8_t`), Go (`byte` is `uint8`), Céu (`byte`) | decided |
+| 164 | Test of a subtype | `ifs s { :Circle => ... ; :Rect => ... ; else => ... }`, with a tag in each case; inside a case, the value has that subtype, so that `s.r` is checked at compile time (extends 83); the operator `is` may also exist, for a single test | Atmos (`ifs`, `match`, `is`), dceu | decided |
 
 # Tuples
 
