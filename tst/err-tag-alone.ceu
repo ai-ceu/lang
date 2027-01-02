@@ -1,0 +1,2 @@
+;;! line 2 : tag :btn.1 is not a value
+tst.btn(:btn.1)

@@ -1788,8 +1788,8 @@ static Exp tagged (Type* t, bool full) {
             e.s = b.s;
             return e;
         }
-    } else if (full && t->kind==NEW) {
-        error(lin, "event %s expects a value", t->tag);
+    } else if (t->kind == NEW) {
+        error(lin, full ? "event %s expects a value" : "tag %s is not a value : expected one of its type after it", t->tag);
     }
     if (t->root == NULL) {
         error(lin, "tag %s has no value", t->tag);
@@ -1807,8 +1807,23 @@ static Exp tagged (Type* t, bool full) {
 
 // :int v   :int (10/3)   :int pin
 static Exp convert (Type* t, int lin) {
-    Exp e = prim(NULL);
     Buf b = {0};
+    Type* x = (T1.tk == T_TAG) ? type_find(T1.s) : NULL;
+    if (x && x->root) {                 // :int :pin.13     a constant
+        char* p = P;
+        int   l = LIN;
+        Tok   t0 = T0, t1 = T1;
+        next();
+        if (!starts() && !is_record()) {
+            if (x->val==NULL || x->parent) {
+                error(lin, "invalid conversion : %s to %s", x->tag, t->tag);
+            }
+            put(&b, "(%s) %s", t->c, x->val);
+            return (Exp) { .s=b.s, .type=t };
+        }
+        P = p; LIN = l; T0 = t0; T1 = t1;
+    }
+    Exp e = prim(NULL);
     if (e.type->root && has_val(e.type)) {
         put(&b, "(%s) ceu_as_%s((%s).tag)", t->c, under(e.type->root->tag+1), e.s);
         return (Exp) { .s=b.s, .type=t };

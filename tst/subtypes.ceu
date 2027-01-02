@@ -1,6 +1,7 @@
 ;;>    0 btn 1
 ;;>    0 btn 300
 ;;>    0 int 300
+;;>    0 int 2
 ;;>  300 btn 1
 ;;>  300 int 1
 ;;>  600 btn 2
@@ -22,9 +23,10 @@ task T (b :btn) -> :never {
     tst.btn(b)
     await :never
 }
-spawn T(:btn.1)
-val far = :btn.far ; tst.btn(far)
+spawn T(:btn.1 true)
+val far = :btn.far false ; tst.btn(far)
 tst.int(:int far)
+tst.int(:int :btn.2)
 par {
     loop b on :btn {        ;; any subtype
         tst.btn(b)
