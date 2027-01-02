@@ -1,0 +1,5 @@
+;;! line 5 : field 'a' is immutable
+type :L = [val a :Pos]
+own p :Pos = [1]
+own l :L = [a=p]
+set l.a = p

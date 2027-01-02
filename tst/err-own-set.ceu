@@ -1,4 +1,4 @@
-;;! line 4 : a new value requires `own` : 'v' is a `var`
+;;! line 4 : a new value requires `own`
 own p = :Pos ['a']
 var v = p
 set v = ['b']

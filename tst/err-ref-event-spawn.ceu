@@ -1,0 +1,4 @@
+;;! line 4 : reference is lost
+task T (val k :key) -> :nil { await 1s }
+val e = await :key
+spawn T(e)

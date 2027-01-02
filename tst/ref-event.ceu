@@ -1,0 +1,27 @@
+;;>    0 int 1
+;;>    0 int 9
+;;>    0 pos p 9 0
+;;>  300 int 1
+;;>  600 int 2
+;;>  600 int 2
+type :move = [own p :Pos]
+type :at   = [val p :Pos]
+par {
+    val e = await :at               ;; the memory of the `emit`
+    tst.int(e.p.x)
+    set e.p.x = 9
+    own k = copy(e.p)
+    await :key
+    await :key
+    tst.int(2)
+} with {
+    own p :Pos = ['p', x=1]
+    emit :at [p=p]
+    tst.int(p.x)
+    tst.pos(p)
+} with {
+    loop e on :key {
+        tst.int(e.n)
+        until (e.n == 2)
+    }
+}

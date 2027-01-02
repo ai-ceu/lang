@@ -1,0 +1,2 @@
+;;! line 2 : parameter of type :Pos requires
+func f (p :Pos) -> :nil { }

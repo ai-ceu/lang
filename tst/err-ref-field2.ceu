@@ -1,0 +1,5 @@
+;;! line 5 : reference leaves the block
+type :L = [var a :Pos]
+own p :Pos = [1]
+own l :L = [a=p]
+if true { own r :Pos = [1] ; val m = l ; set m.a = r }

@@ -1,0 +1,2 @@
+;;! line 2 : field of type :int has no
+type :X = [own a :int]

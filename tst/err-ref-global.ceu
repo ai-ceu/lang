@@ -1,0 +1,4 @@
+;;! line 4 : reference leaves the block
+own p :Pos = [1]
+var q = p
+func f (val x :Pos) -> :nil { set q = x }

@@ -203,7 +203,7 @@ static char* expect_tk (TK tk, const char* s) {
 }
 static char* expect_id (void) {
     static const char* KEYS[] = {
-        "await", "break", "else", "emit", "false", "func", "if", "ifs", "import", "in",
+        "await", "break", "copy", "else", "emit", "false", "func", "if", "ifs", "import", "in",
         "loop", "on", "own", "par", "pool", "return", "set", "spawn", "task", "true", "type", "until", "val", "var", "watching",
         "where", "while", "with", NULL
     };
@@ -221,7 +221,7 @@ static char* expect_id (void) {
 
 typedef struct Type Type;
 
-typedef struct { char* id; Type* type; } Field;
+typedef struct { char* id; Type* type; char word; } Field;   // word: see `word`
 
 struct Type {
     char*  tag;         // :int  :pin
@@ -298,10 +298,40 @@ static Type* type (void) {
     return t;
 }
 
-static Type* field (Type* t, const char* id, int lin) {
+// Is a compound value, which is only used by reference? A record with
+// subtypes, as `:pin`, is a basic value.
+static bool compound (Type* t) {
+    return t->kind==RECORD && t->subs==0;
+}
+
+// Has a field which is a reference?
+static bool refers (Type* t) {
+    for (int i=0; compound(t) && i<t->n; i++) {
+        if (t->fs[i].word=='v' || t->fs[i].word=='r' || refers(t->fs[i].type)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// `own`, `val`, or `var`: where is the memory of a compound value? 0: no word
+static char word (void) {
+    return accept("own") ? 'o' : accept("val") ? 'v' : accept("var") ? 'r' : 0;
+}
+
+static void check_word (char w, Type* t, const char* what, int lin) {
+    if (compound(t) && w==0) {
+        error(lin, "%s of type %s requires `own` or `val`", what, t->tag);
+    }
+    if (!compound(t) && w=='o') {
+        error(lin, "%s of type %s has no `own`", what, t->tag);
+    }
+}
+
+static Field* field (Type* t, const char* id, int lin) {
     for (int i=0; t->kind==RECORD && i<t->n; i++) {
         if (!strcmp(t->fs[i].id, id)) {
-            return t->fs[i].type;
+            return &t->fs[i];
         }
     }
     error(lin, "type %s has no field '%s'", t->tag, id);
@@ -319,13 +349,24 @@ static char* under (const char* s) {
 // VARIABLES AND FUNCTIONS
 ///////////////////////////////////////////////////////////////////////////////
 
-typedef struct { char* id; char* c; bool mut; Type* type; bool own; } Var;
+typedef struct {
+    char* id;
+    char* c;            // the value in C: x_1   (*p_1)
+    bool  mut;
+    Type* type;
+    bool  own;
+    char* ref;          // a reference: the pointer in C
+    int   lo, hi;       // levels of its memory (see `Exp`)
+    bool  lim;          // valid only in `epoch`
+    int   epoch;
+    int   use, lin;     // the last one
+} Var;
 
 static Var VARS[256];       // the visible ones, the innermost last
 static int NVARS = 0;
 static int NDCLS = 0;       // all variables, to have unique names in C
 
-typedef struct { char* id; char* c; char* ids[16]; Type* pars[16]; int n; Type* ret; } Func;
+typedef struct { char* id; char* c; char* ids[16]; Type* pars[16]; int n; Type* ret; char words[16], word; } Func;
 
 static Func FUNCS[256];     // from the environment
 static int  NFUNCS = 0;
@@ -356,6 +397,26 @@ static bool EMIT  = false;  // has an `emit` (the block being compiled)
 static bool EMITS = false;  //                (the program)
 static bool PUB   = false;  // the task being compiled has set its `pub`
 
+static int DEPTH = 0;       // of the block: 0 is the outermost, and 1 has the parameters
+
+// A reference to the value of an event, or into a task, is only valid until the
+// next statement that yields control, which starts another epoch.
+static int EPOCH  = 0;
+static int EPOCHS = 0;
+static int USES   = 0;
+
+static void yield (void) {
+    EPOCH = ++EPOCHS;
+}
+
+static void var_use (Var* v, int lin) {
+    if (v->lim && v->epoch!=EPOCH) {
+        error(lin, "reference '%s' is lost after `await`, `emit`, or `spawn` : use `copy`", v->id);
+    }
+    v->use = ++USES;
+    v->lin = lin;
+}
+
 static Var* var_get (const char* id) {
     for (int i=NVARS-1; i>=0; i--) {
         if (!strcmp(VARS[i].id, id)) {
@@ -384,18 +445,25 @@ static Var* var_add (char* id, char* c, bool mut, Type* type, int lin) {
     if (NVARS == 256) {
         error(lin, "too many variables");
     }
-    VARS[NVARS] = (Var) { id, c, mut, type, false };
+    VARS[NVARS] = (Var) { .id=id, .c=c, .mut=mut, .type=type, .lo=DEPTH, .hi=DEPTH };
     return &VARS[NVARS++];
 }
 
 // Every variable is static, or a field of its task: its value survives an
 // `await`. In a function, which does not await, it is local.
-static Var* var_new (char* id, bool mut, Type* type, int lin) {
+static Var* var_mem (char* id, bool mut, Type* type, bool ref, int lin) {
     Buf c = {0};
     put(&c, "%s_%d", id, ++NDCLS);
     line(&DCLS, lin);
-    put(&DCLS, "%s%s %s;\n", (TASK || FUNC) ? "    " : "static ", type->c, c.s);
-    return var_add(id, TASK ? cat("self->",c.s) : c.s, mut, type, lin);
+    put(&DCLS, "%s%s%s %s;\n", (TASK || FUNC) ? "    " : "static ", type->c, ref ? "*" : "", c.s);
+    char* x = TASK ? cat("self->",c.s) : c.s;
+    Var* v = var_add(id, ref ? cat(cat("(*",x),")") : x, mut, type, lin);
+    v->ref = ref ? x : NULL;
+    return v;
+}
+
+static Var* var_new (char* id, bool mut, Type* type, int lin) {
+    return var_mem(id, mut, type, false, lin);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -414,7 +482,12 @@ typedef struct {
     Type* type;
     bool  lit;          // int literal
     bool  flit;         // float literal
-    bool  new;          // a new record, which only an `own` holds
+    // a compound value, in which `s` is the value, and not the pointer:
+    bool  new;          // only an `own` holds it
+    bool  tmp;          // may refer to a temporary of a call
+    bool  lim;          // is lost when control is yielded
+    int   lo, hi;       // the memory is of a block between these levels
+                        // (new: the memory to which its fields refer)
 } Exp;
 
 static Exp expr (Type* want);
@@ -465,6 +538,84 @@ static Type* common (Exp a, Exp b) {
     return NULL;
 }
 
+// (*p)  -->  p         x  -->  &x
+static char* addr (char* s) {
+    int n = 0;
+    if (!strncmp(s, "(*", 2)) {
+        for (char* p=s; *p; p++) {
+            n += (*p == '(') - (*p == ')');
+            if (n == 0) {
+                return p[1] ? cat("&",s) : slice(s+2, p);
+            }
+        }
+    }
+    return cat("&", s);
+}
+
+// (*p) x  -->  p->x    p x  -->  p.x
+static char* member (char* s, char* x) {
+    char* p = addr(s);
+    Buf b = {0};
+    if (*p == '&') {
+        put(&b, "%s.%s", s, x);
+    } else {
+        bool id = (p[strspn(p, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.->")] == '\0');
+        put(&b, id ? "%s->%s" : "(%s)->%s", p, x);
+    }
+    return b.s;
+}
+
+static Exp exp_var (Var* v, int lin) {
+    var_use(v, lin);
+    return (Exp) { .s=v->c, .type=v->type, .lim=v->lim, .lo=v->lo, .hi=v->hi };
+}
+
+static Exp exp_field (Exp e, Field* f) {
+    e.s    = member(e.s, f->id);
+    e.type = f->type;
+    if (f->word=='v' || f->word=='r') {
+        e.s  = cat(cat("(*",e.s),")");
+        e.lo = 0;
+    }
+    return e;
+}
+
+// The C of `e` where the word `w` holds it, in memory of the level `level`, or
+// as an argument of a function (-1), which may be a temporary.
+static char* hold (char w, int level, Exp e, int lin) {
+    if (!compound(e.type)) {
+        return e.s;
+    }
+    if (w == 'o') {
+        if (!e.new) {
+            error(lin, "`own` requires a new value : use `copy`");
+        }
+    } else if (e.new) {
+        if (level != -1) {
+            error(lin, "a new value requires `own`");
+        }
+        Buf b = {0};
+        put(&b, "(%s[]) { %s }", e.type->c, e.s);
+        return b.s;
+    }
+    if (level != -1) {
+        if (e.tmp) {
+            error(lin, "reference to a temporary value : use `copy`");
+        }
+        if (e.hi > level) {
+            error(lin, "reference leaves the block of its memory : use `copy`");
+        }
+    }
+    return (w == 'o') ? e.s : addr(e.s);
+}
+
+// A reference that lasts more than the next `await`.
+static void keep (Exp e, int lin) {
+    if (compound(e.type) && e.lim) {
+        error(lin, "reference is lost after `await`, `emit`, or `spawn` : use `copy`");
+    }
+}
+
 static Exp expr_as (Type* to) {
     int lin = T1.lin;
     Exp e = expr(to);
@@ -485,6 +636,7 @@ static char* native (char* s) {
             if (v == NULL) {
                 error(T0.lin, "variable '%s' is not declared", id);
             }
+            var_use(v, T0.lin);
             put(&b, "%s", v->c);
         } else {
             put(&b, "%c", *s++);
@@ -514,6 +666,7 @@ static Exp record (Type* want) {
     Buf  b = {0};
     bool set[32] = {false};
     int  pos = 0;
+    Exp  ret = { .type=want, .new=compound(want) };
     accept("&");
     expect("[");
     put(&b, "(%s) {", want->c);
@@ -540,7 +693,11 @@ static Exp record (Type* want) {
             error(T0.lin, "field '%s' is already set", f->id);
         }
         set[f - want->fs] = true;
-        put(&b, " .%s=%s", f->id, expr_as(f->type).s);
+        int l = T1.lin;
+        Exp e = expr_as(f->type);
+        keep(e, l);
+        put(&b, " .%s=%s", f->id, hold(f->word, DEPTH, e, l));
+        ret.hi = (e.hi > ret.hi) ? e.hi : ret.hi;
         if (!is("]")) {
             expect(",");
             if (!is("]")) {
@@ -550,14 +707,23 @@ static Exp record (Type* want) {
     }
     expect("]");
     put(&b, "%s }", (b.s[b.n-1] == '{') ? " 0" : "");
-    return (Exp) { .s=b.s, .type=want, .new=true };
+    ret.s = b.s;
+    return ret;
 }
 
-static void arg (Buf* b, Func* f, int i) {
+// The argument `i`. In a task, which lives in the block `level`, a reference is
+// kept; in a function (-1), it may be to a temporary: returns true.
+static bool arg (Buf* b, Func* f, int i, int level) {
     if (i == f->n) {
         error(T1.lin, "too many arguments to '%s'", f->id);
     }
-    put(b, "%s%s", i ? ", " : "", expr_as(f->pars[i]).s);
+    int lin = T1.lin;
+    Exp e = expr_as(f->pars[i]);
+    if (level != -1) {
+        keep(e, lin);
+    }
+    put(b, "%s%s", i ? ", " : "", hold(f->words[i], level, e, lin));
+    return compound(e.type) && (e.new || e.tmp);
 }
 
 // x   e.v   math.pi   f(a,b)   f <- a   f &[...]   f(a) <-- b
@@ -569,30 +735,28 @@ static Exp call_or_name (bool* call) {
     *call = false;
 
     if (var) {
-        Type* t = var->type;
-        put(&b, "%s", var->c);
+        Exp e = exp_var(var, lin);
         if (!strcmp(var->c,"self->pub") && !PUB) {
             error(lin, "`pub` is not set");
         }
-        if (t->kind==TASKREF && is(".") && !T1.nl) {        // b.pub
+        if (e.type->kind==TASKREF && is(".") && !T1.nl) {   // b.pub
+            Task* t = e.type->task;
             next();
             char* x = expect_tk(T_ID, "a name");
-            if (strcmp(x,"pub") || t->task->pub==NULL) {
-                error(T0.lin, "task '%s' has no field '%s'", t->task->f.id, x);
+            if (strcmp(x,"pub") || t->pub==NULL) {
+                error(T0.lin, "task '%s' has no field '%s'", t->f.id, x);
             }
-            t = t->task->pub;
-            put(&b, "->pub");
+            e = (Exp) { .s=cat(e.s,"->pub"), .type=t->pub, .lim=true, .lo=0, .hi=DEPTH };
         }
         while (is(".") && !T1.nl) {
             next();
             char* x = expect_tk(T_ID, "a name");
-            t = field(t, x, T0.lin);
-            put(&b, ".%s", x);
+            e = exp_field(e, field(e.type,x,T0.lin));
         }
         if (!T1.nl && (is("(") || is("<-") || is("<--") || is("&"))) {
             error(lin, "'%s' is a variable, not a function", id);
         }
-        return (Exp) { .s=b.s, .type=t };
+        return e;
     }
 
     bool dot = false;
@@ -603,20 +767,21 @@ static Exp call_or_name (bool* call) {
     }
     var = var_get(id);
     if (var) {
-        return (Exp) { .s=var->c, .type=var->type };
+        return exp_var(var, lin);
     }
     Func* f = func_get(id);
     if (f == NULL) {
         error(lin, "%s '%s' is not declared", dot ? "function" : "variable", id);
     }
 
-    int n = 0;
+    int  n   = 0;
+    bool tmp = false;
     put(&b, "%s(", f->c);
     if (is("(") && !T1.nl) {
         *call = true;
         next();
         while (!is(")")) {
-            arg(&b, f, n++);
+            tmp |= arg(&b, f, n++, -1);
             if (!is(")")) {
                 expect(",");
             }
@@ -626,7 +791,7 @@ static Exp call_or_name (bool* call) {
     if (is("<-") || is("<--") || (is("&") && !T1.nl)) {
         *call = true;
         if (!accept("<-")) accept("<--");
-        arg(&b, f, n++);
+        tmp |= arg(&b, f, n++, -1);
     }
     if (!*call) {
         error(lin, "'%s' is a function, and must be called", id);
@@ -635,7 +800,14 @@ static Exp call_or_name (bool* call) {
         error(lin, "too few arguments to '%s'", id);
     }
     put(&b, ")");
-    return (Exp) { .s=b.s, .type=f->ret, .new=(f->ret->kind==RECORD) };
+    Exp e = { .s=b.s, .type=f->ret };
+    if (compound(f->ret)) {
+        e.new = (f->word == 'o');
+        e.s   = e.new ? b.s : cat(cat("(*",b.s),")");
+        e.hi  = (!e.new || refers(f->ret)) ? DEPTH : 0;
+        e.tmp = tmp && (!e.new || refers(f->ret));
+    }
+    return e;
 }
 
 static char* operand (Exp e) {
@@ -649,8 +821,24 @@ static Exp choice (Exp c, Exp a, Exp b, int lin) {
         error(lin, "expected type %s : have %s", a.type->tag, b.type->tag);
     }
     Buf s = {0};
-    put(&s, "(%s ? %s : %s)", c.s, operand(a), operand(b));
-    return (Exp) { .s=s.s, .type=t, .new=(a.new || b.new) };
+    Exp e = { .type=t };
+    if (compound(t)) {
+        if (a.new != b.new) {
+            error(lin, "expected two new values, or two references : use `copy`");
+        }
+        e.new = a.new;
+        e.tmp = a.tmp || b.tmp;
+        e.lim = a.lim || b.lim;
+        e.lo  = (a.lo < b.lo) ? a.lo : b.lo;
+        e.hi  = (a.hi > b.hi) ? a.hi : b.hi;
+    }
+    if (compound(t) && !e.new) {
+        put(&s, "(*(%s ? %s : %s))", c.s, addr(a.s), addr(b.s));
+    } else {
+        put(&s, "(%s ? %s : %s)", c.s, operand(a), operand(b));
+    }
+    e.s = s.s;
+    return e;
 }
 
 // c => a ; c => b ; else => c }
@@ -761,6 +949,19 @@ static Exp prim (Type* want) {
         Exp e = prim(NULL);
         check(&TBOOL, e, lin);
         return (Exp) { .s=cat("!",e.s), .type=&TBOOL };
+    } else if (accept("copy")) {        // copy(p): a reference in a field is the same
+        expect("(");
+        Exp e = expr(want);
+        expect(")");
+        if (compound(e.type) && !e.new) {
+            e.new = true;
+            e.lo  = 0;
+            if (!refers(e.type)) {
+                e.hi  = 0;
+                e.lim = e.tmp = false;
+            }
+        }
+        return e;
     } else if (TASK && accept("task")) {
         return (Exp) { .s="self", .type=&TASK->ref };
     } else if (accept("-")) {
@@ -773,7 +974,7 @@ static Exp prim (Type* want) {
     } else if (accept("(")) {
         Exp e = expr(want);
         expect(")");
-        if (!e.lit) {
+        if (!e.lit && !compound(e.type)) {
             Buf b = {0};
             put(&b, "(%s)", e.s);
             e.s = b.s;
@@ -929,7 +1130,7 @@ static char* pattern (Type* evt) {
     expect("[");
     do {
         char* id = expect_id();
-        Type* t  = field(evt, id, T0.lin);
+        Type* t  = field(evt, id, T0.lin)->type;
         expect("=");
         int lin = T1.lin;
         Exp e = prim(NULL);
@@ -1018,8 +1219,8 @@ static int stmt_await (int trl, Exp* e) {
         Type* t = event_type(evt);
         if (e && t->c) {
             Buf b = {0};
-            put(&b, "*(%s*)ceu_val", t->c);
-            *e = (Exp) { .s=b.s, .type=t };
+            put(&b, "(*(%s*)ceu_val)", t->c);
+            *e = (Exp) { .s=b.s, .type=t, .lim=compound(t), .hi=DEPTH };
         }
     } else if (T1.tk==T_ID && var_get(T1.s)==NULL && task_get(T1.s)) {
         // The trail after the ones of the task awaits its end, which comes
@@ -1040,7 +1241,7 @@ static int stmt_await (int trl, Exp* e) {
         out("}");
         NEVER = (t->f.ret == NULL);
         if (e && t->f.ret) {
-            *e = (Exp) { .s=cat(v,".ret"), .type=t->f.ret, .new=(t->f.ret->kind==RECORD) };
+            *e = (Exp) { .s=cat(v,".ret"), .type=t->f.ret, .new=compound(t->f.ret), .hi=refers(t->f.ret)*DEPTH };
         }
         return t->trails + 1;
     } else {
@@ -1058,6 +1259,7 @@ static int value (int trl, Type* to, Exp* e) {
     int n   = 0;
     if (accept("await")) {
         n = stmt_await(trl, e);
+        yield();
         if (e->type == &TNIL) {
             error(lin, "`await` has no value");
         }
@@ -1072,11 +1274,20 @@ static int value (int trl, Type* to, Exp* e) {
 
 // The body of a loop. A `break` skips the end of the body, which stops its
 // tasks, so they stop after the loop.
-static int body (int trl) {
+static int body (int trl, int v0) {
     Loop  loop = { .out=START };
     Loop* old  = LOOP;
     LOOP = &loop;
+    int epochs = EPOCHS;
+    int uses   = USES;
     int n = block(trl);
+    for (int i=0; i<v0; i++) {          // used again after the loop yields
+        Var* v = &VARS[i];
+        if (EPOCHS!=epochs && v->lim && v->use>uses) {
+            v->epoch = -1;
+            var_use(v, v->lin);
+        }
+    }
     LOOP = old;
     out("}");
     if (loop.brk && loop.held) {
@@ -1090,7 +1301,7 @@ static int stmt_loop (int trl) {
     int lin = T0.lin;
     if (is("{")) {                      // loop { ... }
         out("while (1) {");
-        return body(trl);
+        return body(trl, NVARS);
     }
 
     int   old = NVARS;
@@ -1116,7 +1327,7 @@ static int stmt_loop (int trl) {
         out("    if (%s->trl >= CEU_DEAD) continue;", b);
         char* on = LOOP_ON;
         LOOP_ON = "loop in";
-        int n = body(trl);
+        int n = body(trl, old);
         LOOP_ON = on;
         NEVER = false;
         NVARS = old;
@@ -1144,7 +1355,7 @@ static int stmt_loop (int trl) {
         }
         Var* v = var_new(id, false, &TINT, lin);
         out("for (%s = %s; %s %s %s; %s%s) {", v->c, a, v->c, lt, b.s, v->c, inc);
-        int n = body(trl);
+        int n = body(trl, old);
         NEVER = false;
         NVARS = old;
         return n;
@@ -1167,8 +1378,12 @@ static int stmt_loop (int trl) {
             if (t->c == NULL) {
                 error(lin, "event %s has no value", evt->tag);
             }
-            Var* v = var_new(id, false, t, lin);
-            out("%s = *(%s*)ceu_val;", v->c, t->c);
+            yield();
+            Var* v = var_mem(id, false, t, compound(t), lin);
+            v->lim   = compound(t);
+            v->epoch = EPOCH;
+            v->lo    = 0;
+            out("%s = %s(%s*)ceu_val;", v->ref ? v->ref : v->c, v->ref ? "" : "*", t->c);
         }
     } else {
         if (id) {
@@ -1179,8 +1394,11 @@ static int stmt_loop (int trl) {
         stmt_await(trl, NULL);
     }
     TAB--;
+    if (id == NULL) {
+        yield();
+    }
     LOOP_ON = "loop on";
-    int n = body(trl);
+    int n = body(trl, old);
     LOOP_ON = NULL;
     NVARS = old;
     return n ? n : 1;
@@ -1242,6 +1460,12 @@ static void finish (char* e) {
     NEVER = true;
 }
 
+// What is in the blocks of the function (1 has the parameters) is lost.
+static char* result (Func* f, Exp e, int lin) {
+    keep(e, lin);
+    return hold(FUNC ? f->word : 'o', 1, e, lin);
+}
+
 // return   return 10
 static int stmt_return (int trl) {
     Func* f = FUNC ? FUNC : TASK ? &TASK->f : NULL;
@@ -1256,8 +1480,9 @@ static int stmt_return (int trl) {
         return 0;
     }
     Exp e;
+    int lin = T1.lin;
     int n = value(trl, f->ret, &e);
-    finish(e.s);
+    finish(result(f, e, lin));
     return n;
 }
 
@@ -1294,7 +1519,10 @@ static int stmt_if (int trl, bool tail) {
     if (!arrow && !is("{")) {
         expected("{");
     }
-    int  n = branch(trl, tail);
+    int  e0 = EPOCH;
+    int  n  = branch(trl, tail);
+    int  e1 = NEVER ? e0 : EPOCH;
+    EPOCH = e0;
     bool never = NEVER;
     NEVER = false;
     if (accept(arrow ? "=>" : "else")) {
@@ -1305,6 +1533,7 @@ static int stmt_if (int trl, bool tail) {
         int m = branch(trl, tail);
         n = (m > n) ? m : n;
     }
+    EPOCH = NEVER ? e1 : (e1 != e0) ? ++EPOCHS : EPOCH;
     NEVER = never && NEVER;
     out("}");
     return n;
@@ -1316,6 +1545,8 @@ static int stmt_ifs (int trl, bool tail) {
     int  k = 0;
     bool never = true;
     bool els   = false;
+    int  e0 = EPOCH;
+    int  e1 = EPOCH;
     expect("{");
     while (!els && !is("}")) {
         els = accept("else");
@@ -1325,7 +1556,9 @@ static int stmt_ifs (int trl, bool tail) {
             out("%sif (%s) {", k ? "} else " : "", expr_as(&TBOOL).s);
         }
         expect("=>");
+        EPOCH = e0;
         int m = branch(trl, tail);
+        e1 = NEVER ? e1 : (EPOCH != e0) ? EPOCH : e1;
         never = never && NEVER;
         n = (m > n) ? m : n;
         k++;
@@ -1334,6 +1567,7 @@ static int stmt_ifs (int trl, bool tail) {
     if (k > 0) {
         out("}");
     }
+    EPOCH = e1;
     NEVER = els && never;
     return n;
 }
@@ -1370,6 +1604,7 @@ static int stmt_par (int trl, Par par) {
         end = strrchr(v,'>') ? strrchr(v,'>')+1 : v;
         NVARS--;
     }
+    yield();
     Start start = { .v=(any ? v : NULL), .up=START };
     START = &start;
     static int npars = 0;
@@ -1470,6 +1705,7 @@ static int stmt_par (int trl, Par par) {
             stop(trl, n);
         }
     }
+    yield();
     n += EMIT;
     EMIT = EMIT || emit;
     return n;
@@ -1506,16 +1742,27 @@ static int stmt_dcl (int trl) {
     if (e.type == &TNIL) {
         error(lin, "variable '%s' has no value", id);
     }
-    bool rec = (e.type->kind == RECORD);
+    bool rec = compound(e.type);
     if (own && in && !rec) {            // to release it, as an image
         error(lin, "`own` of type %s in an inner block is not implemented", e.type->tag);
     }
-    if (e.new && (!strcmp(kind,"val") || !strcmp(kind,"var"))) {
-        error(lin, "a new value requires `own` : have `%s`", kind);
+    if (rec && !strcmp(kind,"where")) {
+        own = e.new;
     }
-    Var* v = var_new(id, !strcmp(kind,"var") || (own && rec), t ? t : e.type, lin);
+    bool var = !strcmp(kind, "var");
+    char* c  = hold(own ? 'o' : 'v', DEPTH, e, lin);
+    if (own || var) {
+        keep(e, lin);
+    }
+    Var* v = var_mem(id, var || (own && rec), t ? t : e.type, rec && !own, lin);
     v->own = own;
-    out("%s = %s;", v->c, e.s);
+    if (rec && !own) {
+        v->lo    = var ? 0 : e.lo;
+        v->hi    = var ? DEPTH : e.hi;
+        v->lim   = e.lim;
+        v->epoch = EPOCH;
+    }
+    out("%s = %s;", v->ref ? v->ref : v->c, c);
     return n;
 }
 
@@ -1527,21 +1774,31 @@ static int stmt_set (int trl) {
     if (v == NULL) {
         error(lin, "variable '%s' is not declared", id);
     }
-    if (!v->mut) {
-        error(lin, "variable '%s' is immutable", id);
-    }
     bool  pub = !strcmp(v->c, "self->pub");
-    char* c   = v->c;
-    Type* t   = v->type;
     if (pub && !PUB && is(".")) {
         error(lin, "`pub` is not set");
     }
-    while (accept(".")) {
-        char* x = expect_tk(T_ID, "a name");
-        t = field(t, x, T0.lin);
-        c = cat(cat(c,"."), x);
-        pub = false;
+    char  w    = v->own ? 'o' : v->ref ? 'r' : 0;
+    bool  mut  = v->mut;
+    char* name = id;
+    Exp   to   = exp_var(v, lin);
+    int   level = v->own ? v->lo : v->hi;
+    if (v->type->kind==TASKREF && is(".")) {
+        error(lin, "the fields of a task are immutable from outside");
     }
+    while (accept(".")) {
+        name = expect_tk(T_ID, "a name");
+        Field* f = field(to.type, name, T0.lin);
+        level = to.lo;
+        to    = exp_field(to, f);
+        w     = f->word;
+        mut   = (w != 'v');
+        pub   = false;
+    }
+    if (!mut) {
+        error(lin, "%s '%s' is immutable", name==id ? "variable" : "field", name);
+    }
+    Type* t = to.type;
     if (!(is("=") || is("+=") || is("-=") || is("*=") || is("/=") || is("//="))) {
         expected("=");
     }
@@ -1564,10 +1821,9 @@ static int stmt_set (int trl) {
     }
     Exp e;
     int n = value(trl, t, &e);
-    if (e.new && c==v->c && !v->own && !pub) {
-        error(lin, "a new value requires `own` : '%s' is a `var`", id);
-    }
-    out("%s %s %s;", c, op, e.s);
+    keep(e, lin);
+    char* c = hold(w, level, e, lin);
+    out("%s %s %s;", (compound(t) && w=='r') ? addr(to.s) : to.s, op, c);
     if (pub && TAB==3) {                // not inside an `if` or a `loop`
         PUB = true;
     }
@@ -1611,9 +1867,13 @@ static int stmt_emit (int trl) {
     if (T1.nl) {
         error(lin, "event %s expects a value", tag);
     }
-    char* e = expr_as(t).s;
+    Exp e = expr_as(t);
+    if (compound(t) && !e.new) {        // the event refers to the same memory
+        out("if (!ceu_emit_at(%s, EVT_%s, %s, %s)) return;", trail(trl), under(tag+1), addr(e.s), dst.s);
+        return 1;
+    }
     out("{");
-    out("    %s val = %s;", t->c, e);
+    out("    %s val = %s;", t->c, e.s);
     if (evt->kind == SUB) {
         out("    val.tag = %s;", evt->val);
     }
@@ -1697,6 +1957,7 @@ static void stmt_type (void) {
             if (t->n == 32) {
                 error(T1.lin, "too many fields");
             }
+            char  w  = word();
             char* id = expect_id();
             for (int i=0; i<t->n; i++) {
                 if (!strcmp(t->fs[i].id, id)) {
@@ -1704,8 +1965,12 @@ static void stmt_type (void) {
                 }
             }
             Type* f = type();
-            t->fs[t->n++] = (Field) { id, f };
-            put(&fs, " %s %s;", f->c, id);
+            check_word(w, f, "field", T0.lin);
+            if (w && !compound(f)) {
+                error(T0.lin, "field of type %s has no word", f->tag);
+            }
+            t->fs[t->n++] = (Field) { id, f, w };
+            put(&fs, " %s%s %s;", f->c, (w && w!='o') ? "*" : "", id);
         } while (accept(",") && !is("]"));
         expect("]");
         type_add(t, lin);
@@ -1743,8 +2008,11 @@ static void params (Func* f) {
         if (f->n == 16) {
             error(T1.lin, "too many parameters");
         }
-        f->ids[f->n]    = expect_id();
-        f->pars[f->n++] = type();
+        f->words[f->n] = word();
+        f->ids[f->n]   = expect_id();
+        f->pars[f->n]  = type();
+        check_word(f->words[f->n], f->pars[f->n], "parameter", T0.lin);
+        f->n++;
         if (!is(")")) {
             expect(",");
         }
@@ -1753,11 +2021,28 @@ static void params (Func* f) {
     expect("->");
 }
 
+static bool par_ref (Func* f, int i) {
+    return compound(f->pars[i]) && f->words[i]!='o';
+}
+
+// The memory of a parameter is not in the function, which does not know where.
+static void par_var (Func* f, int i, Var* v) {
+    v->own = (f->words[i] == 'o');
+    v->mut = (f->words[i]=='r' || v->own);
+    v->lo  = v->own ? 1 : 0;
+    v->hi  = 1;
+}
+
 static void func_head (Buf* b, Func* f, int lin) {
-    put(b, "static %s %s (%s", f->ret->c, f->c, f->n ? "" : "void");
+    bool ref = compound(f->ret) && f->word!='o';
+    put(b, "static %s%s %s (%s", f->ret->c, ref ? "*" : "", f->c, f->n ? "" : "void");
     for (int i=0; i<f->n; i++) {
-        put(b, "%s%s %s", i ? ", " : "", f->pars[i]->c, f->ids[i]);
-        var_add(f->ids[i], f->ids[i], false, f->pars[i], lin);
+        bool  ref = par_ref(f, i);
+        char* id  = f->ids[i];
+        put(b, "%s%s%s %s", i ? ", " : "", f->pars[i]->c, ref ? "*" : "", id);
+        Var* v = var_add(id, ref ? cat(cat("(*",id),")") : id, false, f->pars[i], lin);
+        v->ref = ref ? id : NULL;
+        par_var(f, i, v);
     }
 }
 
@@ -1788,7 +2073,9 @@ static void stmt_func (void) {
     int   old = NVARS;
     *f = (Func) { .id=id, .c=cat("f_",under(id)) };
     params(f);
-    f->ret = type();
+    f->word = word();
+    f->ret  = type();
+    check_word(f->word, f->ret, "return", T0.lin);
     if (is("{") && P[strspn(P," \t\n")] == '`') {
         next();
         next();
@@ -1796,7 +2083,9 @@ static void stmt_func (void) {
         if (*s != ':') {
             line(&HEAD, lin);
             func_head(&HEAD, f, lin);
-            put(&HEAD, ") { %s%s; }\n", f->ret==&TNIL ? "" : "return ", native(s));
+            char* c = native(s);
+            put(&HEAD, ") { %s%s; }\n", f->ret==&TNIL ? "" : "return ",
+                (compound(f->ret) && f->word!='o') ? cat(cat("&(",c),")") : c);
             expect("}");
             NVARS = old;
             return;
@@ -1807,8 +2096,9 @@ static void stmt_func (void) {
     Buf dcls = DCLS, code = CODE, head = {0};
     int tab  = TAB;
     DCLS = CODE = (Buf) {0};
-    FUNC = f;
-    TAB  = 0;
+    FUNC  = f;
+    TAB   = 0;
+    DEPTH = 1;
     func_head(&head, f, lin);
     NEVER = false;
     VALUE = (f->ret != &TNIL);
@@ -1818,7 +2108,7 @@ static void stmt_func (void) {
     }
     line(&BODIES, lin);
     put(&BODIES, "%s) {\n%s%s}\n\n", head.s, DCLS.s ? DCLS.s : "", CODE.s ? CODE.s : "");
-    DCLS = dcls; CODE = code; NVARS = old; TAB = tab; FUNC = NULL;
+    DCLS = dcls; CODE = code; NVARS = old; TAB = tab; FUNC = NULL; DEPTH = 0;
     NEVER = false;
 }
 
@@ -1868,12 +2158,14 @@ static void stmt_task (void) {
     DCLS = CODE = (Buf) {0};
     TASK = t;
     TAB  = 2;
+    DEPTH = 1;
     for (int i=0; i<f->n; i++) {
-        Var* v = var_new(f->ids[i], false, f->pars[i], lin);
-        put(&sets, "    %s = %s;\n", v->c, f->ids[i]);
+        Var* v = var_mem(f->ids[i], false, f->pars[i], par_ref(f,i), lin);
+        par_var(f, i, v);
+        put(&sets, "    %s = %s;\n", v->ref ? v->ref : v->c, f->ids[i]);
     }
     if (t->pub) {
-        var_add("pub", "self->pub", true, t->pub, lin);
+        var_add("pub", "self->pub", true, t->pub, lin)->own = true;
     }
     NEVER  = false;
     RETURN = false;
@@ -1912,12 +2204,12 @@ static void stmt_task (void) {
     put(&BODIES, "    switch (lbl) {\n        case %d:\n            ;\n%s    }\n}\n\n", lbl, CODE.s ? CODE.s : "");
     put(&BODIES, "static void ceu_spawn_%s (Ceu_task_%s* self, int trl", id, id);
     for (int i=0; i<f->n; i++) {
-        put(&BODIES, ", %s %s", f->pars[i]->c, f->ids[i]);
+        put(&BODIES, ", %s%s %s", f->pars[i]->c, par_ref(f,i) ? "*" : "", f->ids[i]);
     }
     put(&BODIES, ") {\n    self->trl = trl;\n%s", sets.s ? sets.s : "");
     put(&BODIES, "    ceu_stop(trl, %d, self);\n    ceu_go_%s(self, %d);\n}\n\n", t->trails, id, lbl);
 
-    DCLS = dcls; CODE = code; NVARS = old; TAB = tab; TASK = NULL;
+    DCLS = dcls; CODE = code; NVARS = old; TAB = tab; TASK = NULL; DEPTH = 0;
     NEVER = false;
     EMIT  = false;
     NTASKS++;
@@ -1967,7 +2259,7 @@ static int stmt_pool (int trl) {
 }
 
 // (0.33, 0.15)
-static Buf task_args (Task* t) {
+static Buf task_args (Task* t, int level) {
     int lin = T0.lin;
     Buf b = {0};
     put(&b, "%s", "");
@@ -1975,7 +2267,7 @@ static Buf task_args (Task* t) {
     int n = 0;
     while (!is(")")) {
         Buf a = {0};
-        arg(&a, &t->f, n++);
+        arg(&a, &t->f, n++, level);
         put(&b, ", %s", a.s + (n>1 ? 2 : 0));
         if (!is(")")) {
             expect(",");
@@ -1991,7 +2283,7 @@ static Buf task_args (Task* t) {
 // Reserves an instance, and starts it.
 static char* instance (int trl, Task* t) {
     int lin = T0.lin;
-    Buf b = task_args(t);
+    Buf b = task_args(t, DEPTH);
     Buf c = {0};
     put(&c, "%s_%d", t->f.id, ++NDCLS);
     line(&DCLS, lin);
@@ -2008,14 +2300,16 @@ static int stmt_spawn (int trl) {
     int   lin  = T0.lin;
     Type* pool = NULL;
     char* v    = NULL;
+    int   level = 0;        // of the block of the pool
     if (accept("@")) {
         char* p = expect_id();
         Var*  x = var_get(p);
         if (x==NULL || x->type->kind!=POOL) {
             error(lin, "pool '%s' is not declared", p);
         }
-        pool = x->type;
-        v    = x->c;
+        pool  = x->type;
+        v     = x->c;
+        level = x->lo;
     }
     char* id = expect_id();
     Task* t  = task_get(id);
@@ -2040,7 +2334,7 @@ static int stmt_spawn (int trl) {
         HOLD = t->trails;
         return t->trails + t->emits;
     }
-    Buf b = task_args(t);
+    Buf b = task_args(t, level);
     if (t->emits) {
         busy(trl);
     }
@@ -2084,7 +2378,9 @@ static int stmt_one (int trl) {
     line(&CODE, T1.lin);
     NEVER = false;
     if (accept("await")) {
-        return stmt_await(trl, NULL);
+        int n = stmt_await(trl, NULL);
+        yield();
+        return n;
     } else if (accept("loop")) {
         return stmt_loop(trl);
     } else if (accept("if")) {
@@ -2104,7 +2400,9 @@ static int stmt_one (int trl) {
     } else if (accept("set")) {
         return stmt_set(trl);
     } else if (accept("emit")) {
-        return stmt_emit(trl);
+        int n = stmt_emit(trl);
+        yield();
+        return n;
     } else if (accept("type")) {
         stmt_type();
     } else if (accept("func")) {
@@ -2119,9 +2417,13 @@ static int stmt_one (int trl) {
         HOLD = n;
         return n;
     } else if (accept("spawn")) {
-        return stmt_spawn(trl);
+        int n = stmt_spawn(trl);
+        yield();
+        return n;
     } else if (tail) {
-        finish(expr_as(FUNC ? FUNC->ret : TASK->f.ret).s);
+        int   lin = T1.lin;
+        Func* f   = FUNC ? FUNC : &TASK->f;
+        finish(result(f, expr_as(f->ret), lin));
     } else if (T1.tk == T_ID) {
         int   lin = T1.lin;
         bool  call;
@@ -2212,7 +2514,9 @@ static int block (int trl) {
     int old = NVARS;
     expect("{");
     TAB++;
+    DEPTH++;
     int n = stmts(trl);
+    DEPTH--;
     TAB--;
     expect("}");
     NVARS = old;

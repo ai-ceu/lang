@@ -1,0 +1,68 @@
+;;>    0 pos p 99 2
+;;>    0 pos p 99 2
+;;>    0 pos r 7 2
+;;>    0 pos p 5 2
+;;>    0 pos b 8 9
+;;>    0 pos p 42 2
+;;>    0 pos b 1 0
+;;>    0 pos p 42 2
+;;>    0 pos p 43 2
+;;>    0 pos p 43 2
+;;>    0 pos c 1 2
+;;>    0 pos t 3 4
+;;>    0 pos p 43 2
+;;>    0 pos o 6 6
+;;>    0 pos p 43 2
+;;>  300 pos o 7 6
+;;>  300 pos p 44 2
+type :Rect = [own tl :Pos, own br :Pos]
+type :Link = [val a :Pos, var b :Pos]
+own p :Pos = ['p', x=10, y=2]
+val q = p                           ;; the same memory
+set q.x = 99
+tst.pos(p)
+tst.pos(q)
+own r = copy(p)                     ;; another memory
+set r.mode = 'r' ; set r.x = 7
+tst.pos(r)
+var v = r                           ;; refers to another value
+set v = p
+set v.x = 5
+tst.pos(p)
+own t :Rect = [tl=copy(p), br=['b', 8, 9]]
+tst.pos(t.br)
+val br = t.br
+set t.tl.x = 1
+set p.x = 42
+tst.pos(p)
+set t.br = ['b', x=1]
+tst.pos(br)
+own l :Link = [a=p, b=r]            ;; two references
+set l.b = p
+tst.pos(l.b)
+set l.a.x += 1
+tst.pos(l.b)
+own m = copy(l)                     ;; the same references
+tst.pos(m.a)
+func mk (x :int) -> own :Pos { ['c', x=x, y=2] }
+func id (val p :Pos) -> val :Pos { p }
+func pick (c :bool, val a :Pos, val b :Pos) -> val :Pos { if c => a => b }
+own c = mk(1)
+tst.pos(c)
+tst.pos(id(['t', 3, 4]))            ;; a temporary of the call
+val i = pick(true, id(p), c)
+tst.pos(i)
+task T (own o :Pos, val p :Pos) -> :nil {
+    loop {
+        tst.pos(o)
+        tst.pos(p)
+        await :tick
+        set o.x += 1
+        set p.x += 1
+        until (true)
+    }
+    tst.pos(o)
+    tst.pos(p)
+}
+spawn T(['o', 6, 6], p)
+await 1s

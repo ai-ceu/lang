@@ -48,8 +48,10 @@ What is implemented:
 - `if c { ... } else { ... }`, `ifs { c => ... ; else => ... }`
 - `s where { x = ... }` after a statement
 - `await 1s`, `await :evt &[...]`, `await :never`
-- `val`, `var`, `own`, `set`: a new record requires `own` (an opaque value, only in the
-  outermost block); a `val` of a record is still a copy, and not a reference
+- `own p = [...]` has the memory of a record, `val q = p` and `var q = p` refer to it,
+  and `copy(p)` is explicit; the same words in a field, a parameter, and a return. A
+  reference that leaves the block of its memory, or that is used after the event is
+  lost, is an error (`own` of an opaque value, only in the outermost block)
 - expressions, with the precedences and the arithmetic of C; `if c => a => b`
 - types `:int`, `:uint`, `:i8` to `:u64`, `:float`, `:f32`, `:f64`, `:bool`, `:bytes`, and the ones of `type`
 - subtypes with a value, `type :pin = [v :bool] { :2 as 2 ; ... }`: `:pin.2` as a

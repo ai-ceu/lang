@@ -1,0 +1,2 @@
+;;! line 2 : reference leaves the block
+func f () -> val :Pos { own p :Pos = [1] ; p }

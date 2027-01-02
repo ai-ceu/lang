@@ -41,13 +41,13 @@ func half (n :int) -> :float {
     if n == 0 { return 0 }
     n / 2.0
 }
-func show (p :Pos) -> :nil {
+func show (val p :Pos) -> :nil {
     if p.x < 0 {
         return
     }
     tst.pos(p)
 }
-func add (p :Pos, q :Pos) -> :Pos {
+func add (val p :Pos, val q :Pos) -> own :Pos {
     [p.mode, x=p.x+q.x, y=p.y+q.y]
 }
 func lib.answer () -> :int { a * 2 where { a = 21 } }

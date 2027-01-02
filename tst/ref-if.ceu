@@ -1,0 +1,11 @@
+;; A branch that yields does not affect the other, nor one that leaves.
+;;>  300 int 1
+;;>  300 int 1
+val e = await :key
+if e.n == 0 {
+    await 1s
+    tst.int(0)
+} else {
+    tst.int(e.n)
+}
+tst.int(1)

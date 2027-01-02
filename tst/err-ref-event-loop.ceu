@@ -1,0 +1,6 @@
+;;! line 4 : reference 'e' is lost
+val e = await :key
+loop {
+    tst.int(e.n)
+    await 1s
+}

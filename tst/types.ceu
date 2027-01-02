@@ -10,7 +10,7 @@
 ;;> file
 ;;>  300 int 300000
 ;;>  300 int 9
-type :Seg  = [a :Pos, n :int]
+type :Seg  = [own a :Pos, n :int]
 type :time = :int
 func twice (x :int) -> :int { `2*$x` }
 

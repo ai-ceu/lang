@@ -1,0 +1,7 @@
+;;! line 6 : reference 'r' is lost
+task T () -> :Pos -> :nil { set pub = [1] ; await 1s }
+pool ts :T[2]
+loop t in ts {
+    val r = t.pub
+    emit :tick 1 ; tst.int(r.x)
+}

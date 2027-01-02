@@ -1,0 +1,5 @@
+;;! line 5 : reference leaves the block
+own p :Pos = [1]
+func id (val p :Pos) -> val :Pos { p }
+var q = p
+if true { set q = id(p) }

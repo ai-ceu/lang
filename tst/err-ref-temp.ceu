@@ -1,0 +1,3 @@
+;;! line 3 : reference to a temporary
+func id (val p :Pos) -> val :Pos { p }
+val q = id([1])

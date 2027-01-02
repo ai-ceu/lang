@@ -1,0 +1,4 @@
+;;! line 4 : reference 'e' is lost
+val e = await :key
+await 1s
+tst.int(e.n)

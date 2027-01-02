@@ -1,0 +1,4 @@
+;;! line 4 : reference leaves the block
+own p :Pos = [1]
+var q = p
+if true { own r :Pos = [1] ; set q = r }

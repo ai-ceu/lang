@@ -1,0 +1,3 @@
+;;! line 3 : `own` requires a new value
+own p :Pos = [1]
+own q = p

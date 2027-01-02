@@ -1,0 +1,2 @@
+;;! line 2 : reference is lost
+var e = await :key
