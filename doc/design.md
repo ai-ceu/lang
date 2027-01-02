@@ -726,6 +726,7 @@ A type is extended from outside with its whole name,
 | 182 | `nil` in the type | a `:T` is never `nil`, and only a `:T?` may be: `val b :Bird? = spawn @birds Bird(...)` (56); for any type, also a basic one; a `nil` where a `:T` is expected is a compile error (replaces 57, resolves open 6) | Céu (`?`); as Kotlin and Swift; not Atmos (no mark) | decided |
 | 183 | Kept reference to a task | has a mark of its own, distinct from `:T?`: a `:T?` only changes by an assignment, for any type, and has no hidden trail; the kept reference becomes `nil` from outside, with the hidden trail of 152, whose cost the mark shows | Céu (`&?` and `?`) | decided |
 | 184 | `??` in a type | the mark of 183: `var target :Bird??`, also as an element, `:Bird??[5]`; the operators `??` and `!?` of Atmos are assumed to leave the language, so as not to be confused with `?` and `!` (the test of a label, 172, is to be redone) | new (Céu has `&?`) | decided |
+| 199 | Use of a `:T?` | after a test, the value counts as a `:T`, with a plain access: `if b { emit @b :collided }`; the test is an `if` or any other comparison (`b != nil`, `&&`, `until`, `match`); `b!` only asserts with no test, and is the error of 58 if `nil` | new (as Kotlin and Swift); not Céu (`b!` in every access) | decided |
 
 # Tuples
 
