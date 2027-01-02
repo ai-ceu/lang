@@ -257,7 +257,7 @@ The pool has no limit here, and birds 04 introduces one.
 | 54 | Dictionaries         | postponed until an example needs one: records are declared with `type` and sequences are vectors | - | postponed |
 | 55 | `spawn` into a pool  | `spawn @birds Bird(y, speed)`                                            | Atmos                                    | decided     |
 | 56 | `spawn` into a full pool | creates nothing and evaluates to `nil`, which the program may ignore | Atmos (`nil`), Céu (`var&?`) | decided |
-| 57 | `nil`                | a reference may be `nil` with no mark in its type, and an access to `nil` is an error at run time. The error must always be a null access, as in Java, never a wild pointer: a reference to data never dangles (17), and a reference to a task of a pool must be set to `nil` when the task terminates (open 2) | Atmos | provisional (see open 6) |
+| 57 | `nil`                | replaced by 182: only a `:T?` may be `nil`. Before: a reference may be `nil` with no mark in its type, and an access to `nil` is an error at run time. The error must always be a null access, as in Java, never a wild pointer: a reference to data never dangles (17), and a reference to a task of a pool must be set to `nil` when the task terminates (open 2) | Atmos | replaced (182) |
 | 58 | Check of `nil`       | an option of the build: with checks, an access to `nil` is reported in any target; with no checks, it costs nothing, and is undefined in a microcontroller, where address 0 does not fault. The default is with no checks | Atmos (`pin=:unchecked`) | decided |
 | 59 | Numeric loop         | `loop i in (1, 6) { ... }`, with the end excluded (1 to 5)              | Atmos                                    | decided     |
 
@@ -646,7 +646,7 @@ and every use reads the same, with no `&`, `*`, or `->`.
 | 103 | Level of a returned reference | the result of `-> val :T` counts as a local of the block of the caller, whatever the function refers to: to keep it in an outer place, a `copy` is written | new (not the lifetimes of Rust) | decided |
 | 120 | Value of an event | what an `await` or a `loop on` receives is a reference (`val e = await :X`) to the value of the `emit`, which may itself be a reference (`emit :X p`), with no copy and no counting. It is valid until the next statement of the receiver that yields control (`await`, `emit`, `spawn`, or a call of a function that has one), as a reference to a task (151): a nested `emit` may abort the block of the emitter, whose memory is then reused. To keep it, a copy is written, `own k = copy(e)` (95) | Céu (a pointer does not cross a yielding statement) | decided |
 | 151 | Reference to a task | `:T` is a reference in hand, as the result of a `spawn` or the variable of `loop b in birds`: it is valid until the next statement that yields control (`await`, `emit`, `spawn`, or a call of a function that has one), and may not be kept across it | Céu (a pointer does not cross a yielding statement) | decided |
-| 152 | `:T?` of a task | a reference that may be kept, in a variable, a field, or a vector, also in a block outside the one of the task: it becomes `nil` from outside, when the task terminates, while a `:T` is only `nil` by an assignment. Each `own` that holds such references has one hidden trail in its block, which awakes when a task of that type terminates, before the other trails, and sets to `nil` the references to it. An access is direct, and `nil` is the error of 57 and 58. No generation number, no counting, and no `set :out` | Céu (`var&?`), Atmos (`set :out`, in its first form) | decided |
+| 152 | `:T??` of a task | a reference that may be kept, in a variable, a field, or a vector, also in a block outside the one of the task: it becomes `nil` from outside, when the task terminates, while a `:T?` is only `nil` by an assignment, and a `:T` never is (182 to 184). Each `own` that holds such references has one hidden trail in its block, which awakes when a task of that type terminates, before the other trails, and sets to `nil` the references to it. An access is direct, and `nil` is the error of 57 and 58. No generation number, no counting, and no `set :out` | Céu (`var&?`), Atmos (`set :out`, in its first form) | decided |
 | 153 | Function that yields control | marked with a tag after `func`: `func :control kill (b :Bird) -> :nil { emit @b :die }`. A function with an `emit` or a `spawn`, or that calls a marked function, must have the mark, which the compiler checks; a function of native body declares it. A call of a marked function is a statement that yields control (120, 151), which the reader sees in the declaration | new (the tag as `par :any`; Céu has `code/tight` and `code/await`) | decided |
 | 154 | Reference into another task | a reference to memory of another task, as `val r = b.pub`, follows the reference to the task (151): it is valid until the next statement that yields control, and may not be kept, since no `nil` protects it | Céu | decided |
 | 166 | Call of a `func :control` | is a whole statement, or the whole value of a `val`, `set`, or `return`, as an `await`; if what it starts aborts the caller, neither the function nor the caller goes on (123) | new | provisional |
@@ -719,6 +719,9 @@ A type is extended from outside with its whole name,
 | 177 | Tag with a payload, alone | `:pin.13` is a value of `:pin` whose payload is zero, as in `arduino.digital.write(:pin.13, v)` | new | provisional |
 | 178 | Literal and a new type | a literal adapts to `:clock`, `val t :clock = 10` and `set t += 1`, and any other `:int` is explicit, `:clock n` | Go (constants) | provisional |
 | 179 | Conversion to the external value | an error if a subtype with no subtypes of its own has no value; the value of a parent with no `as` is undefined | new | provisional |
+| 182 | `nil` in the type | a `:T` is never `nil`, and only a `:T?` may be: `val b :Bird? = spawn @birds Bird(...)` (56); for any type, also a basic one; a `nil` where a `:T` is expected is a compile error (replaces 57, resolves open 6) | Céu (`?`); as Kotlin and Swift; not Atmos (no mark) | decided |
+| 183 | Kept reference to a task | has a mark of its own, distinct from `:T?`: a `:T?` only changes by an assignment, for any type, and has no hidden trail; the kept reference becomes `nil` from outside, with the hidden trail of 152, whose cost the mark shows | Céu (`&?` and `?`) | decided |
+| 184 | `??` in a type | the mark of 183: `var target :Bird??`, also as an element, `:Bird??[5]`; the operators `??` and `!?` of Atmos are assumed to leave the language, so as not to be confused with `?` and `!` (the test of a label, 172, is to be redone) | new (Céu has `&?`) | decided |
 
 # Tuples
 
@@ -755,12 +758,7 @@ own t = (10, 20)            ;; the memory of the tuple, as of any compound
    at each evaluation. In Ceu, a temporary record is on the stack (23) and a
    pattern becomes a comparison of fields, so that `[n=2]` and `&[n=2]` cost
    the same. The `&` may be unnecessary in a pattern, or in the language.
-6. **A mark for a type that admits `nil`** (57). For now there is none.
-    - A. `?` in the type (`:Bird?`, `:int?`), one test, and a plain use
-      inside the `if` until the next `await`; `b!` only to assert with no
-      test (new, as Kotlin and Swift)
-    - B. `?` in the type, and `b!` in every access (Céu)
-    - C. no mark, an error at run time (Atmos), the current choice
+6. **A mark for a type that admits `nil`**: resolved by 182 to 184.
 7. **Value of a `watching`** (66, discarded in birds 06). In Atmos, it is a
    boolean plus the values of the block or of the pattern, which depends on
    how Ceu is to have multiple values.
