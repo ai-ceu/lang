@@ -7,12 +7,31 @@ The design is in [`doc/design.md`](doc/design.md).
 ```
 make                            # requires only a C compiler
 make test
-./ceu env.ceu prog.ceu > prog.c     # --no-line: no `#line`, easier to read
+./ceu --env=<dir> prog.ceu             # builds build/prog
+./ceu --env=<dir> --emit=c prog.ceu    # prints its C (--no-line: easier to read)
 ```
 
-An environment provides the events and the functions, in a file `env.ceu`:
+An environment is a directory, such as
 [`env-arduino`](https://github.com/ai-ceu/env-arduino) and
-[`env-pico`](https://github.com/ai-ceu/env-pico), with the examples.
+[`env-pico`](https://github.com/ai-ceu/env-pico), which have the examples:
+
+- `env.ceu`, compiled before the program: the events, the functions, and the
+  ones that the main loop calls
+- `env.cfg`, with what the C compiler needs: `pkg`, `cc` (`bin`, `inc`, `src`,
+  `flags`), and `ld` (`lib`, `flags`)
+
+The runtime has the main loop. Each round calls:
+
+1. `func env.sleep (dt :int) -> :int`, which waits up to `dt` microseconds, the
+   time until the next timer (-1: none), or until an input, and returns the time
+   that passed
+2. `func env.step.pre () -> :nil`, which emits the input
+3. the timers, and `:clock`
+4. `func env.step.pos () -> :nil`, which draws
+
+A step is optional, and may be `-> :bool`, in which `true` ends the program, which
+then calls `env.finalize`. With more than one `--env`, only the first sleeps.
+`env.wake` is not implemented.
 
 # Implementation
 
@@ -72,9 +91,9 @@ Arduino Uno, `-Os`, in bytes of ROM / RAM:
 
 |           | C by hand | Ceu       | Céu, Oct 2013 |
 |-----------|-----------|-----------|---------------|
-| blink-01  | 1058 / 9  | 1254 / 19 | 1618 / 34     |
-| blink-02  | 1104 / 30 | 1530 / 31 | 1988 / 48     |
-| blink-04  | -         | 1474 / 58 | 3046 / 114    |
-| button-01 | 942 / 9   | 1122 / 16 | 1290 / 24     |
+| blink-01  | 1058 / 9  | 1174 / 19 | 1618 / 34     |
+| blink-02  | 1104 / 30 | 1430 / 31 | 1988 / 48     |
+| blink-04  | -         | 1374 / 58 | 3046 / 114    |
+| button-01 | 942 / 9   | 1090 / 16 | 1290 / 24     |
 
 blink-04 is blink-02 with a task.

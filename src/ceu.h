@@ -323,6 +323,19 @@ static bool ceu_emit_at (int trl, int evt, void* val, Ceu_Trl to, int n) {
 
 #endif
 
+// The time until the next timer, or -1.
+static long ceu_next (void) {
+    long min = -1;
+#ifdef CEU_CLOCK
+    for (int i=0; i<ceu_trails_n; i++) {
+        if (ceu_trails[i].evt==EVT_TIMER && (min<0 || ceu_trails[i].us<min)) {
+            min = ceu_trails[i].us;
+        }
+    }
+#endif
+    return min;
+}
+
 #ifdef CEU_CLOCK
 
 static void ceu_await_clock (int trl, long us, int lbl) {

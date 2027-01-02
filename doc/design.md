@@ -526,6 +526,9 @@ required, and are to be reviewed when an example discusses them.
 | 104 | Who measures the time | the environment: `env.sleep(dt)` returns the time that passed (`micros()` on Arduino), and the runtime emits it; the runtime has no clock of its own | Atmos (`sleep` that returns the elapsed time) | decided |
 | 106 | Steps of the loop | two, each optional, with the time between them: `env.sleep`, `env.step.pre` (the input), the time, `env.step.pos` (`:draw` in pico) | Atmos (`step.pre` and `step.pos`) | decided |
 | 122 | Several environments | `--env` may repeat: the first is the primary, the only one with `env.sleep`, and the others are secondaries, whose steps never wait; the loop calls them in order, by direct calls. A primary may give `env.wake`, a C function that ends its sleep; with none, the runtime bounds its sleep while there are secondaries. Which one applies depends on each environment: the interface allows both | Atmos (primary and secondaries, `wake`, the bound) | decided |
+| 141 | Result of `ceu` | `build/prog`, with no execution, since the target may be a board; `--emit=c` only prints the C; `env.cfg` has the fields of Atmos `pkg`, `cc`, and `ld` | Atmos (which executes) | provisional |
+| 142 | End of the loop | a step that returns `true`; a program in which nothing awaits does not end the loop by itself | Atmos (`true`), new | provisional |
+| 143 | `:clock` in the loop | emitted by the runtime after the timers, in every environment, with the time that `env.sleep` returned | Atmos (the time), new (order) | provisional |
 
 # Memory
 

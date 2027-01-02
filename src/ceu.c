@@ -1,15 +1,18 @@
-// Ceu: compiler to C, in one pass.
-//  ceu [--no-line] env.ceu file.ceu > file.c
+// Ceu: compiler to C, in one pass, which then calls the C compiler.
+//  ceu --env=<dir> prog.ceu                builds build/prog
+//  ceu --env=<dir> --emit=c prog.ceu       only prints the C
 
 #include <ctype.h>
+#include <glob.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #ifndef CEU_DIR
-#define CEU_DIR "src"           // where `import` finds its files
+#define CEU_DIR "src"           // ceu.h, and the files of `import`
 #endif
 
 static const char* FILE_;
@@ -326,6 +329,7 @@ typedef struct { char* id; char* c; char* ids[16]; Type* pars[16]; int n; Type* 
 
 static Func FUNCS[256];     // from the environment
 static int  NFUNCS = 0;
+static int  ENV    = 0;    // environment being compiled, from 1, or 0
 
 typedef struct Task {
     Func f;             // name and parameters
@@ -1766,6 +1770,14 @@ static void stmt_func (void) {
     while (accept(".")) {
         id = cat(cat(id,"."), expect_tk(T_ID,"a name"));
     }
+    if (!strncmp(id,"env.",4)) {        // env.sleep  -->  env1.sleep
+        if (ENV == 0) {
+            error(lin, "'%s' must be in an environment", id);
+        }
+        Buf b = {0};
+        put(&b, "env%d%s", ENV, id+3);
+        id = b.s;
+    }
     if (func_get(id) || var_get(id)) {
         error(lin, "'%s' is already declared", id);
     }
@@ -2266,111 +2278,297 @@ static void file (const char* path) {
 //  - CEU_AWAIT_pin_2
 //  - CEU_AWAITS_pin(F), a list F(EVT_pin_2,2) ...      if `:pin` has subtypes
 // To await `:pin` is to await all its subtypes.
-static void awaits (void) {
+static void awaits (FILE* o) {
     bool sup = false;
     for (int i=0; i<NTYPES; i++) {
         Type* t = TYPES[i];
         if (t->used) {
-            printf("#define CEU_AWAIT_%s\n", under(t->tag+1));
+            fprintf(o, "#define CEU_AWAIT_%s\n", under(t->tag+1));
         }
         if (t->subs) {
-            printf("#define CEU_AWAITS_%s(F)", under(t->tag+1));
+            fprintf(o, "#define CEU_AWAITS_%s(F)", under(t->tag+1));
             for (int j=i+1; j<=i+t->subs; j++) {
                 if (t->used || TYPES[j]->used) {
-                    printf(" F(EVT_%s,%s)", under(TYPES[j]->tag+1), TYPES[j]->val);
+                    fprintf(o, " F(EVT_%s,%s)", under(TYPES[j]->tag+1), TYPES[j]->val);
                 }
             }
-            printf("\n");
+            fprintf(o, "\n");
             sup = sup || t->used;
         }
     }
     if (sup) {
-        printf("#define CEU_SUPER\n");
+        fprintf(o, "#define CEU_SUPER\n");
     }
 }
 
 // The supertype of an event, if the program awaits it.
-static void super (void) {
+static void super (FILE* o) {
     bool any = false;
     for (int i=0; i<NTYPES; i++) {
         Type* t = TYPES[i];
         if (t->subs && t->used) {
             if (!any) {
-                printf("static int ceu_super (int evt) {\n");
+                fprintf(o, "static int ceu_super (int evt) {\n");
             }
             any = true;
             char* c = under(t->tag + 1);
-            printf("    if (evt>EVT_%s && evt<=EVT_%s+%d) return EVT_%s;\n", c, c, t->subs, c);
+            fprintf(o, "    if (evt>EVT_%s && evt<=EVT_%s+%d) return EVT_%s;\n", c, c, t->subs, c);
         }
     }
     if (any) {
-        printf("    return EVT_NONE;\n}\n\n");
+        fprintf(o, "    return EVT_NONE;\n}\n\n");
+    }
+}
+
+// The functions that the loop calls, in the environment `i`, or NULL.
+static Func* env_func (int i, const char* id, Type* ret, bool dt) {
+    Buf b = {0};
+    put(&b, "env%d.%s", i, id);
+    Func* f = func_get(b.s);
+    if (f == NULL) {
+        return NULL;
+    }
+    bool quit = !strncmp(id, "step", 4) && f->ret==&TBOOL;
+    if (f->n!=dt || (dt && f->pars[0]!=&TINT) || (f->ret!=ret && !quit)) {
+        fprintf(stderr, "ceu : invalid type of 'env.%s' : expected (%s) -> %s\n",
+                id, dt ? ":int" : "", !strncmp(id,"step",4) ? ":nil or :bool" : ret->tag);
+        exit(1);
+    }
+    return f;
+}
+
+static void step (FILE* o, int nenvs, const char* id) {
+    for (int i=1; i<=nenvs; i++) {
+        Func* f = env_func(i, id, &TNIL, false);
+        if (f) {
+            fprintf(o, f->ret==&TBOOL ? "        if (%s()) break;\n" : "        %s();\n", f->c);
+        }
+    }
+}
+
+// The main loop. The first environment sleeps, and the others never wait.
+static void loop (FILE* o, int nenvs) {
+    Func* sleep = env_func(1, "sleep", &TINT, true);
+    if (sleep == NULL) {
+        fprintf(stderr, "ceu : the environment has no 'env.sleep'\n");
+        exit(1);
+    }
+    fprintf(o, "\nint main (void) {\n    ceu_go(0);\n    while (1) {\n");
+    fprintf(o, "        long dt = ceu_next();\n");
+    if (nenvs > 1) {
+        fprintf(o, "        if (dt<0 || dt>1000) dt = 1000;\n");
+    }
+    fprintf(o, "        dt = %s(dt);\n", sleep->c);
+    step(o, nenvs, "step.pre");
+    if (CLOCK) {
+        fprintf(o, "        ceu_clock(dt);\n");
+    }
+    if (type_find(":clock")->used) {
+        fprintf(o, "        ceu_emit(EVT_clock, &dt);\n");
+    }
+    step(o, nenvs, "step.pos");
+    fprintf(o, "    }\n");
+    for (int i=nenvs; i>=1; i--) {
+        Func* f = env_func(i, "finalize", &TNIL, false);
+        if (f) {
+            fprintf(o, "    %s();\n", f->c);
+        }
+    }
+    fprintf(o, "    return 0;\n}\n");
+}
+
+static void generate (FILE* o, int nenvs) {
+    if (NLBLS > 256) {
+        fprintf(stderr, "ceu : too many awaits\n");
+        exit(1);
+    }
+    if (TRAILS > 253) {
+        fprintf(stderr, "ceu : too many trails\n");
+        exit(1);
+    }
+    static const struct { bool* on; const char* def; } DEFS[] = {
+        {&CLOCK,"CLOCK"}, {&HEAP,"HEAP"}, {&EMITS,"EMIT"}, {&REFS,"REFS"}, {&AWAIT_TASK,"AWAIT_TASK"}
+    };
+    for (size_t i=0; i<sizeof(DEFS)/sizeof(DEFS[0]); i++) {
+        if (*DEFS[i].on) {
+            fprintf(o, "#define CEU_%s\n", DEFS[i].def);
+        }
+    }
+    if (NTASKS > 0) {
+        fprintf(o, "#define CEU_TASKS\n");
+    }
+    fprintf(o, "#define CEU_TRAILS %d\n", TRAILS);
+    awaits(o);
+    fprintf(o, "#include \"ceu.h\"\n\n%s\n", HEAD.s ? HEAD.s : "");
+    fprintf(o, "%s\n", STRUCTS.s ? STRUCTS.s : "");
+    fprintf(o, "%s\n", DCLS.s ? DCLS.s : "");
+    fprintf(o, "%s", BODIES.s ? BODIES.s : "");
+    if (NTASKS > 0) {
+        fprintf(o, "static void ceu_go_task (void* self, int lbl) {\n");
+        for (int i=0; i<NTASKS; i++) {
+            fprintf(o, "    if (lbl < %d) { ceu_go_%s(self, lbl); return; }\n", TASKS[i].lbls, TASKS[i].f.id);
+        }
+        fprintf(o, "}\n\n");
+    }
+    super(o);
+    fprintf(o, "static void ceu_go (int lbl) {\n    switch (lbl) {\n        case 0:\n            ;\n");
+    fprintf(o, "%s    }\n}\n", CODE.s ? CODE.s : "");
+    loop(o, nenvs);
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// BUILD: env.cfg, a table with what the C compiler needs, as in Atmos
+///////////////////////////////////////////////////////////////////////////////
+
+static Buf CC_FLAGS, CC_SRCS, LD_FLAGS;     // of the command
+static char* CC_BIN = "cc";
+
+static void quote (Buf* b, const char* opt, const char* s, int lin) {
+    if (strchr(s, '\'')) {
+        error(lin, "invalid path or flag : %s", s);
+    }
+    put(b, " '%s%s'", opt, s);
+}
+
+// A value of env.cfg. The paths are relative to its directory.
+static void cfg_value (const char* key, const char* dir) {
+    char* s = expect_tk(T_STR, "a string");
+    int   lin = T0.lin;
+    s = slice(s+1, s+strlen(s)-1);
+    char* path = (s[0] == '/') ? s : cat(cat(dir,"/"), s);
+    if (!strcmp(key, "pkg")) {
+        Buf q = {0};
+        quote(&q, "", s, lin);
+        put(&CC_FLAGS, " $(pkg-config --cflags%s)", q.s);
+        put(&LD_FLAGS, " $(pkg-config --libs%s)", q.s);
+    } else if (!strcmp(key, "cc.bin")) {
+        CC_BIN = s;
+    } else if (!strcmp(key, "cc.inc")) {
+        quote(&CC_FLAGS, "-I", path, lin);
+    } else if (!strcmp(key, "cc.flags")) {
+        quote(&CC_FLAGS, "", s, lin);
+    } else if (!strcmp(key, "cc.src")) {
+        glob_t g;
+        if (glob(path, 0, NULL, &g) != 0) {
+            error(lin, "no such file : %s", path);
+        }
+        for (size_t i=0; i<g.gl_pathc; i++) {
+            quote(&CC_SRCS, "", g.gl_pathv[i], lin);
+        }
+        globfree(&g);
+    } else if (!strcmp(key, "ld.lib")) {
+        quote(&LD_FLAGS, "", path, lin);
+    } else if (!strcmp(key, "ld.flags")) {
+        quote(&LD_FLAGS, "", s, lin);
+    } else {
+        error(lin, "invalid field : %s", key);
+    }
+}
+
+// [ k="v", k=["v1","v2"], k=[k=...] ]
+static void cfg_table (const char* key, const char* dir) {
+    expect("[");
+    while (!is("]")) {
+        if (T1.tk == T_STR) {
+            cfg_value(key, dir);
+        } else {
+            char* k = expect_tk(T_ID, "a field");
+            k = *key ? cat(cat(key,"."), k) : k;
+            expect("=");
+            if (is("[")) {
+                cfg_table(k, dir);
+            } else {
+                cfg_value(k, dir);
+            }
+        }
+        if (!is("]")) {
+            expect(",");
+        }
+    }
+    expect("]");
+}
+
+static void cfg (const char* dir) {
+    quote(&CC_FLAGS, "-I", dir, 0);
+    char* path = cat(dir, "/env.cfg");
+    FILE* f = fopen(path, "r");
+    if (f == NULL) {
+        return;
+    }
+    fclose(f);
+    FILE_ = path;
+    P     = read_all(path);
+    LIN   = 1;
+    T0 = T1 = (Tok) {0};
+    next();
+    cfg_table("", dir);
+    if (T1.tk != T_EOF) {
+        expected("end of file");
     }
 }
 
 int main (int argc, char** argv) {
-    int n = 0;
+    char* envs[8];
+    int   n    = 0;
+    char* prog = NULL;
+    bool  c    = false;
+    bool  ok   = true;
     for (int i=1; i<argc; i++) {
-        if (!strcmp(argv[i], "--no-line")) {
+        if (!strncmp(argv[i],"--env=",6) && n<8) {
+            char* d = cat(argv[i]+6, "");
+            size_t z = strlen(d);
+            while (z>1 && d[z-1]=='/') d[--z] = '\0';
+            envs[n++] = d;
+        } else if (!strcmp(argv[i], "--emit=c")) {
+            c = true;
+        } else if (!strcmp(argv[i], "--no-line")) {
             LINE = false;
-        } else if (argv[i][0] == '-') {
-            n = 0;
-            break;
+        } else if (argv[i][0]=='-' || prog) {
+            ok = false;
         } else {
-            n++;
+            prog = argv[i];
         }
     }
-    if (n == 0) {
-        fprintf(stderr, "usage: ceu [--no-line] env.ceu file.ceu > file.c\n");
-        return 1;
-    }
-    for (int i=1; i<argc; i++) {
-        if (argv[i][0] != '-') {
-            file(argv[i]);
-        }
-    }
-    if (NLBLS > 256) {
-        fprintf(stderr, "ceu : too many awaits\n");
+    if (!ok || n==0 || prog==NULL) {
+        fprintf(stderr, "usage: ceu --env=<dir> [--env=<dir>] [--emit=c] [--no-line] prog.ceu\n"
+                        "  builds build/prog, or prints its C (--no-line: with no `#line`)\n");
         return 1;
     }
 
-    if (CLOCK) {
-        printf("#define CEU_CLOCK\n");
+    static Type clock = { .tag=":clock", .c="Ceu_clock", .kind=ALIAS, .alias=&TINT, .evt=true };
+    put(&HEAD, "typedef long Ceu_clock;\n");
+    type_add(&clock, 0);
+
+    for (int i=0; i<n; i++) {
+        ENV = i + 1;
+        file(cat(envs[i], "/env.ceu"));
     }
-    if (TRAILS > 253) {
-        fprintf(stderr, "ceu : too many trails\n");
+    ENV = 0;
+    file(prog);
+    if (c) {
+        generate(stdout, n);
+        return 0;
+    }
+
+    char* name = strrchr(prog,'/') ? strrchr(prog,'/')+1 : prog;
+    char* dot  = strrchr(name, '.');
+    char* out  = cat("build/", slice(name, dot ? dot : name+strlen(name)));
+    mkdir("build", 0777);
+    FILE* o = fopen(cat(out,".c"), "w");
+    if (o == NULL) {
+        fprintf(stderr, "ceu : cannot write '%s.c'\n", out);
         return 1;
     }
-    if (HEAP) {
-        printf("#define CEU_HEAP\n");
+    generate(o, n);
+    fclose(o);
+    for (int i=0; i<n; i++) {
+        cfg(envs[i]);
     }
-    if (NTASKS > 0) {
-        printf("#define CEU_TASKS\n");
-    }
-    if (EMITS) {
-        printf("#define CEU_EMIT\n");
-    }
-    if (REFS) {
-        printf("#define CEU_REFS\n");
-    }
-    if (AWAIT_TASK) {
-        printf("#define CEU_AWAIT_TASK\n");
-    }
-    printf("#define CEU_TRAILS %d\n", TRAILS);
-    awaits();
-    printf("#include \"ceu.h\"\n\n%s\n", HEAD.s ? HEAD.s : "");
-    printf("%s\n", STRUCTS.s ? STRUCTS.s : "");
-    printf("%s\n", DCLS.s ? DCLS.s : "");
-    printf("%s", BODIES.s ? BODIES.s : "");
-    if (NTASKS > 0) {
-        printf("static void ceu_go_task (void* self, int lbl) {\n");
-        for (int i=0; i<NTASKS; i++) {
-            printf("    if (lbl < %d) { ceu_go_%s(self, lbl); return; }\n", TASKS[i].lbls, TASKS[i].f.id);
-        }
-        printf("}\n\n");
-    }
-    super();
-    printf("static void ceu_go (int lbl) {\n    switch (lbl) {\n        case 0:\n            ;\n");
-    printf("%s    }\n}\n", CODE.s ? CODE.s : "");
-    return 0;
+    Buf cmd = {0};
+    put(&cmd, "%s -I'" CEU_DIR "'%s", CC_BIN, CC_FLAGS.s);
+    quote(&cmd, "", cat(out,".c"), 0);
+    put(&cmd, "%s -o", CC_SRCS.s ? CC_SRCS.s : "");
+    quote(&cmd, "", out, 0);
+    put(&cmd, "%s", LD_FLAGS.s ? LD_FLAGS.s : "");
+    return system(cmd.s) != 0;
 }
