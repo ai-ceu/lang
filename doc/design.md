@@ -621,7 +621,7 @@ own t = (10, 20)            ;; the memory of the tuple, as of any compound
 | 135 | Notation            | parentheses, in the type `(:int, :int)` and in the value `(10, 20)`; `[...]` is not used, since it is a record or a vector; `(x)` is only grouping, so there is no tuple of one field | Céu (`(int,int)`), Atmos (`(a, b)`) | decided |
 | 136 | Return of a tuple   | always a new value, with no word: `-> (:int, :int)` (an exception to 99) | new | decided |
 | 137 | Field of a tuple    | of a compound type, with a word, as in a `type` (98): `(own :Point, :int)` embeds, `(val :Bird, :int)` refers | new (follows 98) | decided |
-| 138 | Opening a tuple     | `val (x, y) = t`, where `_` discards a field; access by position is under discussion | Céu (`(v1,_) = await e`), Atmos (`_`) | decided |
+| 138 | Access to a tuple  | `val (x, y) = t` opens it, where `_` discards a field; `t.0`, `t.1` is the access by position, from 0, as in a vector, and only with a literal number, since each field has its own type | Céu (`(v1,_) = await e`), Atmos (`_`), Rust and Swift (`t.0`) | decided |
 
 # Open
 
