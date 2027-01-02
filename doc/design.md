@@ -502,7 +502,7 @@ required, and are to be reviewed when an example discusses them.
 | 71 | Another name for a type | `type :clock = :int`, as the type of an event whose value is not a record | new | provisional |
 | 72 | Event with no value  | `type :draw`                                                             | new                                      | provisional |
 | 73 | Tag with a value of C | ``type :output as `:int OUTPUT` ``, and `:output` in an expression is that `int` | new (after 37) | provisional |
-| 74 | Record               | takes the type that the context expects (16); values with no name come first, in the order of the fields; an omitted field is zero (see open 1) | Atmos (notation), C (initialization) | provisional |
+| 74 | Record               | takes the type that the context expects (16); values with no name come first, in the order of the fields; an omitted field takes its default (160) | Atmos (notation), C (initialization) | provisional |
 | 75 | Modes `'!'` and `'%'` | a field `mode :int`, the first of the record (see open 3); a character is an `int` | Atmos (type of a character) | provisional |
 | 76 | Native in an expression | with its type, `` `:float M_PI` ``; with no tag, it is a statement; `:prelude` is for declarations of C, in the place where it is written | Atmos (which has `:prelude.h` and `:prelude.c`) | provisional |
 | 77 | Constant of a module | ``val math.pi = `:float M_PI` ``, with no memory                         | new                                      | provisional |
@@ -615,7 +615,7 @@ Base  ::= `[` Field { `,` Field } `]`   ;; record
         | Type'                         ;; made of another type (133)
         | NATIVE                        ;; type of C (70)
 
-Field ::= [`own`|`val`|`var`] ID Type'  ;; the word: see 98
+Field ::= [`own`|`val`|`var`] ID Type' [`=` CONST]  ;; word: 98, default: 160
 Type' ::= TAG [ `[` [N] `]` ]           ;; :int, :int[10], :int[]
         | `(` Type' { `,` Type' } `)`   ;; tuple (134)
 Value ::= INTEGER | NATIVE              ;; external value (37, 73, 145)
@@ -639,6 +639,7 @@ A type is extended from outside with its whole name,
 | 145 | Automatic external value | a tag with no `as` takes the value of the sibling before it plus 1, so that one `as` in the first is enough: `:Up as 10`, then `:Down` is 11; if no sibling before it has an `as`, it has no external value, and its conversion to `int` is an error (extends 37) | C (`enum`), dceu (`enum` in sequence); Céu has one `as` per tag | decided |
 | 146 | Payload in a hierarchy | in a path from a root to a leaf, if a single tag has a payload, it may be of any type, `:wheel = :int`, and the tags below inherit it, `type :pin = :bool { :2 as 2 }`; if two or more have one, all must be records, whose fields are added: `type :Event = [ts :int] { :Key = [key :int] }` | new; dceu (records) | decided |
 | 147 | Type of a field      | each field has its own type, `[x :int, y :int]`: there is no `x, y :int` that shares one | new | decided |
+| 160 | Omitted field | a field may declare a default, a constant, `type :Pos = [x :int, y :int = 0]`, which `:Pos [x=1]` takes for `y`; to omit a field with no default is a compile error, and never a silent zero (replaces that part of 74, and resolves open 1) | Céu (`data` with defaults); not C (zero), dceu (all written) | decided |
 
 # Tuples
 
@@ -666,13 +667,7 @@ own t = (10, 20)            ;; the memory of the tuple, as of any compound
 
 # Open
 
-1. **Optional arguments** (`pico.open &[title=..., dim=...]`, where fields may
-   be omitted). The record may be nominal, not necessarily structural.
-    - A. nominal record, an omitted field takes the default of the declaration
-      (Céu, `data` with defaults)
-    - B. nominal record with `opt` fields, tested by the receiver (Céu,
-      `var? int`)
-    - C. dynamic hash table, checked at run time (Atmos)
+1. **Optional arguments**: resolved by 160.
 2. **Reference to a task of an inner block**: resolved by 152.
 3. **Records of a fixed type** (8): how a type is declared, and the meaning of
    the modes `'!'` and `'%'`.
