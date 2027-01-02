@@ -503,7 +503,7 @@ required, and are to be reviewed when an example discusses them.
 | 72 | Event with no value  | `type :draw`                                                             | new                                      | provisional |
 | 73 | Tag with a value of C | ``type :output as `:int OUTPUT` ``, and `:output` in an expression is that `int` | new (after 37) | provisional |
 | 74 | Record               | takes the type that the context expects (16); values with no name come first, in the order of the fields; an omitted field takes its default (160) | Atmos (notation), C (initialization) | provisional |
-| 75 | Modes `'!'` and `'%'` | a field `mode :int`, the first of the record (see open 3); a character is an `int` | Atmos (type of a character) | provisional |
+| 75 | Modes `'!'` and `'%'` | a field `mode :char`, the first of the record (see open 3); a character is a `:char` (163) | Atmos (type of a character) | provisional |
 | 76 | Native in an expression | with its type, `` `:float M_PI` ``; with no tag, it is a statement; `:prelude` is for declarations of C, in the place where it is written | Atmos (which has `:prelude.h` and `:prelude.c`) | provisional |
 | 77 | Constant of a module | ``val math.pi = `:float M_PI` ``, with no memory                         | new                                      | provisional |
 | 78 | `pin` as a name      | `pin` is no longer a keyword (92), so that `task Blink (pin :int, ...)` of blink 04 is valid | new | decided |
@@ -641,6 +641,8 @@ A type is extended from outside with its whole name,
 | 147 | Type of a field      | each field has its own type, `[x :int, y :int]`: there is no `x, y :int` that shares one | new | decided |
 | 160 | Omitted field | a field may declare a default, a constant, `type :Pos = [x :int, y :int = 0]`, which `:Pos [x=1]` takes for `y`; to omit a field with no default is a compile error, and never a silent zero (replaces that part of 74, and resolves open 1) | Céu (`data` with defaults); not C (zero), dceu (all written) | decided |
 | 161 | Value of a type | `:Pos [x=1, y=2]`, with the tag before the record; the tag is omitted when the context gives the type (16), as a declaration with a type, `own q :Pos = [x=1, y=2]`, or an argument; with subtypes, the tag is written where it chooses one, `emit :Event.Key [key=10]` (confirms that part of 74) | dceu (notation); not Rust (`Pos { x: 1 }`, always) | decided |
+| 162 | Values with no name | in `[...]`, the values with no name come first, in the order of the fields, and the others have names: `:Pos [1, 2]`, `['%', x=0, y=0.5]` (confirms that part of 74) | dceu (`:Pos [1,2]`), Atmos | decided |
+| 163 | Type of a character | `:char` and `:byte` are two names of the same type, `:u8`, with no conversion between them: `:char` for a text, `:char[]`, and `:byte` for raw data, `buf :byte[64]`; `'%'` is a `:char`, not an `int` (replaces that part of 75, and the `:bytes` of 69) | C (`char`, `uint8_t`), Go (`byte` is `uint8`), Céu (`byte`) | decided |
 
 # Tuples
 
