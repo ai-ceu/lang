@@ -502,6 +502,7 @@ with no change.
 | 181 | `return` and `break` in `spawn { ... }` | cannot leave it; only a `goto` does | new | provisional |
 | 196 | `goto` is not computed, for now | the target of a `goto` is a fixed label, `goto ::x::`, and a label is not a value and has no type in the language: it is written only in a `goto` and at the right of `~~` (188), and checked at compile time against the task; inside the compiler, a label is a number of its task (172); a start at a label chosen by the caller is an `if` with a `goto`. To change soon: the computed `goto` of Atmos, `goto d.at`, in which a label is a value with a type of its own, so as to save a task and resume it | C, Lua (fixed target); Atmos (computed, `:tag.goto`) is the plan | decided, for now |
 | 197 | Function for the test of a label | none, for now: the test is only the operator, `b1 ~~ ::alive::` (188); a function as the `data.at` of Atmos comes with the computed `goto` (196), in which `data.at(t)` gives the label of the task | Statecharts (`in(S)`, one predicate); not Atmos (`data.at`) | decided, for now |
+| 198 | Target of a `goto`, confirmed | a label of the same block, or of a block outside it, and never of a block that the `goto` is not in, as a branch of a `par` (the first part of 180) | Atmos, Lua (a visible label); not C (any label of the function) | decided |
 
 # Arduino: pins as tags
 
