@@ -435,6 +435,69 @@ The word `type` is the new name of `data` (127).
 | 125 | `emit` with a value | `emit :key [n=1]`, and a global `emit :key` with no target | Atmos | provisional |
 | 126 | References to tasks | only the variable of `loop b in birds`, whose body has no `await`, and `task`; a variable with such a reference waits for open 2 | new | provisional |
 
+# Example 12: birds 08
+
+[`exs/birds/birds-08.ceu`][birds-08], in which a bird that collides falls,
+and no longer collides.
+
+```
+task Bird (y :float, speed :float) -> :Rect -> :nil {
+    set pub = ['%', x=0, y=y, w=dim.w, h=dim.h]
+    var img = dn
+
+    spawn {
+        loop on :draw {
+            pico.output.draw.layer(img, pub)
+        }
+    }
+
+    ::alive::
+
+    par {
+        await :collided
+        goto ::dead::                   ;; falls
+    } with {
+        loop us on :clock {
+            ...
+            until (pub.x > 1)
+        }
+        goto ::done::                   ;; leaves the screen
+    }
+
+    ::dead::
+
+    set img = dn
+    loop us on :clock {
+        set pub.y += us/1000000
+        until (pub.y > 0.9)
+    }
+
+    ::done::
+}
+```
+
+and, in the test of each pair:
+
+```
+val ok = (b1 != b2) && (b1 ?? ::alive::) && (b2 ?? ::alive::)
+if ok && pico.vs.rect.rect(b1.pub,b2.pub) {
+```
+
+The new parts (`spawn { }`, the labels, `goto`, `??`) are the text of Atmos,
+with no change.
+
+[birds-08]: https://github.com/ai-ceu/env-pico/blob/main/exs/birds/birds-08.ceu
+
+## Decisions
+
+| #   | Subject              | Decision                                                                 | Source                                   | Status      |
+|-----|----------------------|--------------------------------------------------------------------------|------------------------------------------|-------------|
+| 169 | Anonymous `spawn`    | `spawn { ... }` runs a block in parallel with what follows, with fixed memory in the enclosing block, and ends with it | Atmos (Céu has `spawn do ... end`) | decided |
+| 170 | Labels and `goto`    | `::x::` names a point of a task, and `goto ::x::` jumps to it, only inside the same task; a jump aborts the blocks that it leaves, as the `par` of birds 08 | Atmos (Céu has no `goto`) | decided |
+| 171 | `::done::`           | reserved: the end of the task, so that `goto ::done::` terminates it    | Atmos                                    | decided |
+| 172 | Test of a label      | `t ?? ::x::` holds while the task `t` is at the label `::x::`; the task keeps its current label in one byte, written when it crosses a label, and only a task with labels has this byte | Atmos | decided |
+| 173 | Variable of `loop b in birds` | valid until the end of the body of the loop, also after an `emit`, since the slot of a task that terminates is not taken again in the reaction (117); an exception to 151, which holds for the other references | new | decided |
+
 # Arduino: pins as tags
 
 After 88 and 89, the examples of `env-arduino` name a pin by its tag.
