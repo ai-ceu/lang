@@ -832,3 +832,9 @@ e  ~~ :Key [key=10]         ;; subtype and fields
 14. **Extension of a type from outside** (35, 175): for now there is none.
     If it returns, the candidate rule is that only a type declared with
     `{ ... }`, which may be empty, takes subtypes from another place.
+15. **Comparisons, to decide when needed** (185 to 202, 218): a case of a
+    `match` with a condition (195; in Atmos, a lambda, used mostly for
+    alternatives, 201, and ranges, 202); "one of these" outside a `match`
+    (the `is.in` of Atmos; today `||`, or a `match` with alternatives), and
+    the membership in a vector; the order of two texts (the `is.order` of
+    Atmos).
