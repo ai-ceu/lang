@@ -21,9 +21,9 @@ val  g :float = if f > 3 => 2 => 2.5
 tst.float(g)
 val  ok = f*2 == 7 && !(1 > 2)
 tst.int(if ok => 1 => 0)
-val  p :Pos = ['!', 7, 8]
+own  p :Pos = ['!', 7, 8]
 tst.pos(p)
-var  s :Seg = [n=5, a=['!', x=7]]
+own  s :Seg = [n=5, a=['!', x=7]]
 tst.pos(s.a)
 tst.int((s.n + 5) + s.n)
 val  t :time = 15 * 1s

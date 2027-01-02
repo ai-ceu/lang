@@ -316,7 +316,7 @@ static char* under (const char* s) {
 // VARIABLES AND FUNCTIONS
 ///////////////////////////////////////////////////////////////////////////////
 
-typedef struct { char* id; char* c; bool mut; Type* type; } Var;
+typedef struct { char* id; char* c; bool mut; Type* type; bool own; } Var;
 
 static Var VARS[256];       // the visible ones, the innermost last
 static int NVARS = 0;
@@ -380,7 +380,7 @@ static Var* var_add (char* id, char* c, bool mut, Type* type, int lin) {
     if (NVARS == 256) {
         error(lin, "too many variables");
     }
-    VARS[NVARS] = (Var) { id, c, mut, type };
+    VARS[NVARS] = (Var) { id, c, mut, type, false };
     return &VARS[NVARS++];
 }
 
@@ -410,6 +410,7 @@ typedef struct {
     Type* type;
     bool  lit;          // int literal
     bool  flit;         // float literal
+    bool  new;          // a new record, which only an `own` holds
 } Exp;
 
 static Exp expr (Type* want);
@@ -545,7 +546,7 @@ static Exp record (Type* want) {
     }
     expect("]");
     put(&b, "%s }", (b.s[b.n-1] == '{') ? " 0" : "");
-    return (Exp) { .s=b.s, .type=want };
+    return (Exp) { .s=b.s, .type=want, .new=true };
 }
 
 static void arg (Buf* b, Func* f, int i) {
@@ -630,7 +631,7 @@ static Exp call_or_name (bool* call) {
         error(lin, "too few arguments to '%s'", id);
     }
     put(&b, ")");
-    return (Exp) { .s=b.s, .type=f->ret };
+    return (Exp) { .s=b.s, .type=f->ret, .new=(f->ret->kind==RECORD) };
 }
 
 static char* operand (Exp e) {
@@ -645,7 +646,7 @@ static Exp choice (Exp c, Exp a, Exp b, int lin) {
     }
     Buf s = {0};
     put(&s, "(%s ? %s : %s)", c.s, operand(a), operand(b));
-    return (Exp) { .s=s.s, .type=t };
+    return (Exp) { .s=s.s, .type=t, .new=(a.new || b.new) };
 }
 
 // c => a ; c => b ; else => c }
@@ -1035,7 +1036,7 @@ static int stmt_await (int trl, Exp* e) {
         out("}");
         NEVER = (t->f.ret == NULL);
         if (e && t->f.ret) {
-            *e = (Exp) { .s=cat(v,".ret"), .type=t->f.ret };
+            *e = (Exp) { .s=cat(v,".ret"), .type=t->f.ret, .new=(t->f.ret->kind==RECORD) };
         }
         return t->trails + 1;
     } else {
@@ -1473,9 +1474,8 @@ static int stmt_par (int trl, Par par) {
 static int stmt_dcl (int trl) {
     char* kind = T0.s;
     int   lin  = T0.lin;
-    if (!strcmp(kind,"own") && (TAB!=3 || TASK || FUNC)) {
-        error(lin, "`own` in an inner block is not implemented");
-    }
+    bool  own  = !strcmp(kind, "own");
+    bool  in   = (TAB!=3 || TASK || FUNC);
     char* id = expect_id();
     if (is(".")) {                      // val math.pi = `:float M_PI`
         while (accept(".")) {
@@ -1502,7 +1502,15 @@ static int stmt_dcl (int trl) {
     if (e.type == &TNIL) {
         error(lin, "variable '%s' has no value", id);
     }
-    Var* v = var_new(id, !strcmp(kind,"var"), t ? t : e.type, lin);
+    bool rec = (e.type->kind == RECORD);
+    if (own && in && !rec) {            // to release it, as an image
+        error(lin, "`own` of type %s in an inner block is not implemented", e.type->tag);
+    }
+    if (e.new && (!strcmp(kind,"val") || !strcmp(kind,"var"))) {
+        error(lin, "a new value requires `own` : have `%s`", kind);
+    }
+    Var* v = var_new(id, !strcmp(kind,"var") || (own && rec), t ? t : e.type, lin);
+    v->own = own;
     out("%s = %s;", v->c, e.s);
     return n;
 }
@@ -1552,6 +1560,9 @@ static int stmt_set (int trl) {
     }
     Exp e;
     int n = value(trl, t, &e);
+    if (e.new && c==v->c && !v->own && !pub) {
+        error(lin, "a new value requires `own` : '%s' is a `var`", id);
+    }
     out("%s %s %s;", c, op, e.s);
     if (pub && TAB==3) {                // not inside an `if` or a `loop`
         PUB = true;
@@ -2133,7 +2144,7 @@ static int stmt (int trl, bool value) {
             if (!T1.nl && strcmp(T0.s,"{")) {
                 expected("a new line");
             }
-            T0.s = "val";
+            T0.s = "where";
             int n = stmt_dcl(trl);
             nw = (n > nw) ? n : nw;
         }

@@ -1,0 +1,2 @@
+;;! line 2 : a new value requires `own` : have `val`
+val p = :Pos ['a', x=1]

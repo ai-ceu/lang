@@ -13,5 +13,5 @@ tst.int(:int (10/3))
 val big = 300
 tst.int(:u8 big)
 tst.float(:f32 5 / 2)
-val p = :Pos ['!', x=1, y=2]
+own p = :Pos ['!', x=1, y=2]
 tst.pos(p)

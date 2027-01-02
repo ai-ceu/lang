@@ -29,7 +29,8 @@ What is implemented:
 - `if c { ... } else { ... }`, `ifs { c => ... ; else => ... }`
 - `s where { x = ... }` after a statement
 - `await 1s`, `await :evt &[...]`, `await :never`
-- `val`, `var`, `own` (only in the outermost block), `set`
+- `val`, `var`, `own`, `set`: a new record requires `own` (an opaque value, only in the
+  outermost block); a `val` of a record is still a copy, and not a reference
 - expressions, with the precedences and the arithmetic of C; `if c => a => b`
 - types `:int`, `:uint`, `:i8` to `:u64`, `:float`, `:f32`, `:f64`, `:bool`, `:bytes`, and the ones of `type`
 - subtypes with a value, `type :pin = [v :bool] { :2 as 2 ; ... }`: `:pin.2` as a
