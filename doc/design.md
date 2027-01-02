@@ -457,6 +457,7 @@ and every use reads the same, with no `&`, `*`, or `->`.
 | 100 | Parameter           | of a compound type, always with a word: `own p :Point` is memory of the function or task, and only takes a new value or a `copy` (as a task that outlives its caller requires); `val p :Point` is a reference; a parameter of a basic type has no word, and `var` is optional | Atmos (`pin` parameter), new | decided |
 | 101 | Functions that the loop calls | `sleep`, `step`, and `finalize` are functions of Ceu in `env.ceu`, with a native body (68); a larger C goes to a file that `env.cfg` names | Atmos (functions of Atmos that call C; `cc.src` of `env.cfg`) | decided |
 | 102 | Names of the functions of the loop | fixed names in `env.ceu`, `func env.sleep (dt :int) { ... }`, `env.step`, `env.finalize`, called directly, with no pointer; not a record as the last value of the file | new (static); Atmos has a table | decided |
+| 103 | Level of a returned reference | the result of `-> val :T` counts as a local of the block of the caller, whatever the function refers to: to keep it in an outer place, a `copy` is written | new (not the lifetimes of Rust) | decided |
 
 # Open
 
@@ -494,10 +495,7 @@ and every use reads the same, with no `&`, `*`, or `->`.
 9. **Division of integers**: resolved by 91.
 10. **Reference counting** (92 to 100). The flat data need none. Whether
     the values of the heap (class 3) may also have none is open.
-11. **Level of a returned reference** (99): which block the result of
-    `-> val :T` is assumed to belong to.
-    - A. always the block of the caller (new)
-    - B. tied to the arguments (as the lifetimes of Rust)
+11. **Level of a returned reference**: resolved by 103.
 12. **Values of the heap**: `new`, a recursive `data`
     (`data :List = [v :int, val next :List]`, as the `pool[] List` of Céu),
     and a vector with no limit under a live reference.
