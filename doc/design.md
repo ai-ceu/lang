@@ -506,41 +506,43 @@ with no change.
 
 # Arduino: pins as tags
 
-After 88 and 89, the examples of `env-arduino` name a pin by its tag.
-Blink 01 and blink 02 only change `13` for `:pin.13`; button 01 and blink 04
-become:
+After 88, 89, and 177, the examples of `env-arduino` name a pin by its tag.
+The tag alone is the event, `:pin.2`, and `:int :pin.13` is its number, a
+constant at compile time, which the functions take.
+Blink 01 and blink 02 only change `13` for `:int :pin.13`; button 01 and
+blink 04 become:
 
 ```
-arduino.pin.mode(:pin.2,  :input)
-arduino.pin.mode(:pin.13, :output)
+arduino.pin.mode(:int :pin.2,  :input)
+arduino.pin.mode(:int :pin.13, :output)
 
-arduino.digital.write(:pin.13) <-- arduino.digital.read(:pin.2)
+arduino.digital.write(:int :pin.13) <-- arduino.digital.read(:int :pin.2)
 
 loop e on :pin.2 {
-    arduino.digital.write(:pin.13, e)
+    arduino.digital.write(:int :pin.13, e)
 }
 ```
 
 ```
-task Blink (pin :pin, dt :int) -> :never {
+task Blink (pin :int, dt :int) -> :never {
     arduino.pin.mode(pin, :output)
     ...
 }
 
-spawn Blink(:pin.11, 1s)
+spawn Blink(:int :pin.11, 1s)
 ```
 
 This replaces the numbers of 39 and 43, and the pattern of 46 and 47 in
-button 01 (which remains for a pin chosen at run time, 88).
+button 01.
 
 ## Decisions
 
 | #  | Subject              | Decision                                                                 | Source                                   | Status      |
 |----|----------------------|--------------------------------------------------------------------------|------------------------------------------|-------------|
-| 107 | Mode of a pin, with a tag | still explicit (43), `arduino.pin.mode(:pin.13, :output)`, and not inferred from the writes and awaits of the program | Arduino (`pinMode`) | decided |
-| 108 | Pin as a parameter   | the tag as a value, of type `:pin`: `task Blink (pin :pin, dt :int)` and `spawn Blink(:pin.11, 1s)`, not a number; inside the task the pin is only known at run time | Atmos (a tag is a value), 14 and 33 (a tag is a type, with subtypes) | decided |
-| 109 | Number of a pin      | declared by the environment, one list per board, in the type: `type :pin = :bool { :13 as 13 ... }` (146); a pin that the board does not have is a compile error; `as` or `=` is to be decided with the syntax of `data` | Céu (`as`, 37) | decided |
-| 121 | Number of a pin at run time | a value of `:pin` holds the declared number, which `:int pin` gives (37, 105), also to a native body, `val n = :int pin`; with `loop e on :pin`, `:int e` is the pin that changed, since the pattern `[n=2]` of 88 has no field `n` in 109 | new | provisional |
+| 107 | Mode of a pin, with a tag | still explicit (43), `arduino.pin.mode(:int :pin.13, :output)`, and not inferred from the writes and awaits of the program | Arduino (`pinMode`) | decided |
+| 108 | Pin as a parameter   | its number, `task Blink (pin :int, dt :int)` and `spawn Blink(:int :pin.11, 1s)`, since a tag with a payload alone is not a value (177); first decided as the tag, `pin :pin` and `Blink(:pin.11, 1s)` | Céu (a number), 177 | decided |
+| 109 | Number of a pin      | declared by the environment, one list per board, in the type: `type :pin = :bool { :13 as 13 ... }` (146), and read with `:int :pin.13` (177); a pin that the board does not have is a compile error | Céu (`as`, 37) | decided |
+| 121 | Number of a pin at run time | an `int`, as any number (108, 177), and no longer a value of `:pin`; which pin changed, for who awaits the parent `:pin`, is not defined yet (the pattern `[n=2]` of 88 has no field `n` in 109) | new | open |
 
 # Environments
 
@@ -586,7 +588,7 @@ required, and are to be reviewed when an example discusses them.
 | 86 | Conversion of numbers | implicit only when the value always fits (`u8` to `int`) or from an integer to a float (31); a literal adapts to the other type, and must fit; an operation between small integers keeps the type and wraps around | new (as Zig) | provisional |
 | 87 | Owner of the main loop | the runtime, not the environment, which gives `sleep`, `step`, and `finalize` (101) | Atmos (`sleep`, `step`, `finalize` of `env.atm`) | decided |
 | 88 | Inputs that generate events | by the existence of tags: `await :pin.2` is one event per pin, and the compiler tells the environment which events are awaited, so that it only reads (or takes interrupts of) those; `await :pin &[n=2]` remains, for a pin chosen at run time, and only then the environment watches all input pins | Céu (`input PIN_02`), Atmos (one event and a pattern) | decided |
-| 89 | Output with a tag    | a call with the pin as a tag, `arduino.digital.write(:pin.13, v)`, not an output event (7), so that the environment knows the output pins at compile time | Atmos (call), Céu (static `OUT_13`) | decided |
+| 89 | Output with a tag    | a call with the number of the pin, given by its tag, `arduino.digital.write(:int :pin.13, v)` (177; first `:pin.13` alone), not an output event (7); the number is a constant at compile time | Atmos (call), Céu (static `OUT_13`) | decided |
 | 90 | Choice of an environment | `ceu --env=dir prog.ceu`: the directory has `env.ceu`, compiled before the program, and `env.cfg`, which says what the build needs; the compiler calls the C compiler | Atmos (`--env`, `env.atm`, `env.cfg`) | decided |
 | 91 | Division             | `/` is always a float (`7 / 2` is `3.5`), and `//` is the division of integers, which truncates towards zero (`-7 // 2` is `-3`) | Atmos (not C and Céu, where `/` of integers is an integer) | decided |
 | 105 | Explicit conversion | the type before the value, `:int v`, `:int (10/3)`, as tight as a unary operator: `:int v + 1` is `(:int v) + 1`; a float is truncated towards zero; the same notation gives the type of a record, `:Pos [x=10]` | Atmos (`:Pos [...]`), new (numbers) | decided |
