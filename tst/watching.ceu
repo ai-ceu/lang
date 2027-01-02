@@ -11,7 +11,7 @@ task T () -> :never {
         tst.int(1)
     }
 }
-watching :key &[n=2] {
+watching :key [n=2] {
     spawn T()
     par {
         await :key

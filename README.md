@@ -44,14 +44,14 @@ What is implemented:
   `t.pub.x` outside; `loop t in ts`
 - `emit :evt [...]`, `emit @t :evt`, and `emit @task :evt`
 - `par`, `par :any`, `par :all`, `watching :evt { ... }`
-- `loop`, `loop v on :evt &[...]`, `loop on 1s`, `loop i in (1, 6)`
+- `loop`, `loop v on :evt [...]`, `loop on 1s`, `loop i in (1, 6)`
 - `until`, `while`, `break`, also from inside a `par`
 - `if c { ... } else { ... }`, `ifs { c => ... ; else => ... }`
 - `match h { :Circle => ... ; 10, 20 => ... ; [x=1] => ... ; else => ... }`:
   a variable as the head has the type of the case inside it
 - `spawn { ... }`, labels `::x::`, `goto ::x::`, `goto ::done::`, and `t ~~ ::x::`
 - `s where { x = ... }` after a statement
-- `await 1s`, `await :evt &[...]`, `await :never`
+- `await 1s`, `await :evt [...]`, `await :never`
 - `await :evt until it.n > 3`, and `while`, also in `loop on` and `watching`: `it` is the event
 - `own p = [...]` has the memory of a record, `val q = p` and `var q = p` refer to it,
   and `copy(p)` is explicit; the same words in a field, a parameter, and a return. A

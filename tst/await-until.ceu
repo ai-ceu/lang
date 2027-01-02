@@ -17,7 +17,7 @@ par {
     tst.int(e.n)
     val t = await :tick while it < 3
     tst.int(t)
-    await :key &[v=false] until it.n != lim ; tst.str("pattern and condition")
+    await :key [v=false] until it.n != lim ; tst.str("pattern and condition")
 } with {
     val x = await T(0)
     tst.int(x)

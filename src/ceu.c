@@ -1279,11 +1279,15 @@ static bool starts (void) {
     } else if (T1.tk == T_SYM) {
         return is("(") || is("-") || is("!");
     }
-    return !is("where") && !is("with") && !is("else") && !is("in");
+    return !is("where") && !is("with") && !is("else") && !is("in")
+        && !is("until") && !is("while");
 }
 
 static bool is_record (void) {
     return !T1.nl && (is("[") || is("&"));
+}
+static bool is_pattern (void) {
+    return !T1.nl && is("[");
 }
 
 // The number of the label `::x::` in the task. `::done::` is the end of any task.
@@ -1411,7 +1415,6 @@ static char* pattern (Exp e) {
     }
     Buf b = {0};
     int pos = 0;
-    accept("&");
     expect("[");
     while (!is("]")) {
         Field* f;
@@ -1476,7 +1479,7 @@ static char* matches (Exp e, Type** as, bool* tag) {
                 *as = t;
             }
             e.type = t;
-            if (is_record()) {
+            if (is_pattern()) {
                 put(&b, " && %s", pattern(e));
             } else if (t->kind==NEW && starts()) {
                 put(&b, " && %s", matches(rd(e),NULL,NULL));
@@ -1487,7 +1490,7 @@ static char* matches (Exp e, Type** as, bool* tag) {
         }
         if (t && (t==e.type || t->kind==PRIM)) {
             next();
-            if (t==e.type && t->kind==RECORD && is_record()) {
+            if (t==e.type && t->kind==RECORD && is_pattern()) {
                 return pattern(e);
             }
             if (t->kind==RECORD || !starts()) {
@@ -1497,7 +1500,7 @@ static char* matches (Exp e, Type** as, bool* tag) {
             return equal(e, v, lin);
         }
     }
-    if (is("[") || is("&")) {
+    if (is("[")) {
         return pattern(e);
     }
     Exp v = binary(e.type, 4);
@@ -2230,7 +2233,7 @@ static void event_var (char* id, Exp e, int lin) {
     v->epoch = EPOCH;
 }
 
-// &[n=2]            -->  !(evt->n == 2 && ...)
+// [n=2]             -->  !(evt->n == 2 && ...)
 // until it.n > 3    -->  !(evt->n > 3)         NULL: takes any event
 //
 // The event is `it`, and also `id`. The condition runs after the `await`.
@@ -2244,8 +2247,10 @@ static char* await_filter (Type* evt, char* id) {
         e.s   = s.s;
         e.lim = compound(evt);
     }
-    if (is_record()) {
+    if (is_pattern()) {
         put(&b, "!(%s)", pattern(e));
+    } else if (evt->kind==NEW && starts()) {
+        put(&b, "!(%s)", matches(rd(e),NULL,NULL));
     }
     bool until = is("until");
     if (!T1.nl && (until || is("while"))) {
@@ -2391,7 +2396,7 @@ static int called (int trl, Exp* e, int lin) {
 
 static char* instance (int trl, Task* t);
 
-// await 1s   await :key &[n=2]   await :key until it.n>2   await T(10)
+// await 1s   await :key [n=2]   await :key until it.n>2   await T(10)
 // The value, if `e` is not NULL: of the event, or the one that the task returns.
 static int stmt_await (int trl, Exp* e) {
     no_loop_on("await");
