@@ -727,6 +727,7 @@ A type is extended from outside with its whole name,
 | 183 | Kept reference to a task | has a mark of its own, distinct from `:T?`: a `:T?` only changes by an assignment, for any type, and has no hidden trail; the kept reference becomes `nil` from outside, with the hidden trail of 152, whose cost the mark shows | Céu (`&?` and `?`) | decided |
 | 184 | `??` in a type | the mark of 183: `var target :Bird??`, also as an element, `:Bird??[5]`; the operators `??` and `!?` of Atmos are assumed to leave the language, so as not to be confused with `?` and `!` (the test of a label, 172, is to be redone) | new (Céu has `&?`) | decided |
 | 199 | Use of a `:T?` | after a test, the value counts as a `:T`, with a plain access: `if b { emit @b :collided }`; the test is an `if` or any other comparison (`b != nil`, `&&`, `until`, `match`); `b!` only asserts with no test, and is the error of 58 if `nil` | new (as Kotlin and Swift); not Céu (`b!` in every access) | decided |
+| 205 | Use of a `:T??` | a test gives a `:T` in hand (151): `if target { emit @target :collided }`; it is valid until the next statement that yields control, after which an access is a compile error, and the test is written again; a `watching` is not required | new (follows 151); not Céu (`watching` on a `var&?`) | decided |
 
 # Tuples
 
