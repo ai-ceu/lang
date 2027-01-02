@@ -594,6 +594,26 @@ type :Shape = [x :int, y :int] {    ;; OR: the subtypes
 type :collided                      ;; no fields: an event with no value
 ```
 
+The syntax:
+
+```
+Type  ::= `type` TAG Body
+Body  ::= [`=` Base] [`as` Value] [`{` { Sub } `}`]
+Sub   ::= TAG Body                      ;; relative: `:Circle` is `:Shape.Circle`
+
+Base  ::= `[` Field { `,` Field } `]`   ;; record
+        | Type'                         ;; made of another type (133)
+        | NATIVE                        ;; type of C (70)
+
+Field ::= [`own`|`val`|`var`] ID Type'  ;; the word: see 98
+Type' ::= TAG [ `[` [N] `]` ]           ;; :int, :int[10], :int[]
+        | `(` Type' { `,` Type' } `)`   ;; tuple (134)
+Value ::= INTEGER | NATIVE              ;; external value (37, 73, 140)
+```
+
+A type is extended from outside with its whole name,
+`type :Shape.Tri = [...]` (35).
+
 ## Decisions
 
 | #  | Subject              | Decision                                                                 | Source                                   | Status      |
@@ -606,6 +626,9 @@ type :collided                      ;; no fields: an event with no value
 | 132 | `:` in a type       | `val x :int`, not `val x: int`: the `:` is part of the name of the type, the same in a declaration and in a value, as `await :draw` and `emit :collided`, which are thus distinct from `await dt`, on a variable (49); confirms 13 and 14 | dceu | decided |
 | 133 | Type made of another | `type :clock = :int` is a new type, distinct from `:int`, with the same representation, and not another name for it: an event matches by type (20), so `await :clock` does not awake with any `:int`. A `:clock` reads as an `:int` with no conversion (`xx + speed*us`), and only the opposite is explicit (replaces 71) | new (as `type T int` of Go, `newtype` of Haskell; not the `typedef` of C) | decided |
 | 139 | Record with no declaration | is not a type: a field with a name requires a `type`, and `[x=1, y=2]` takes the type that the context expects (74); the anonymous and structural form is the tuple, `(:int, :int)` (134) | Céu and dceu; not Atmos (tables), TypeScript | decided |
+| 140 | Automatic external value | a tag with no `as` takes the value of the sibling before it plus 1, so that one `as` in the first is enough: `:Up as 10`, then `:Down` is 11; if no sibling before it has an `as`, it has no external value, and its conversion to `int` is an error (extends 37) | C (`enum`), dceu (`enum` in sequence); Céu has one `as` per tag | decided |
+| 141 | Payload in a hierarchy | in a path from a root to a leaf, if a single tag has a payload, it may be of any type, `:wheel = :int`, and the tags below inherit it, `type :pin = :bool { :2 as 2 }`; if two or more have one, all must be records, whose fields are added: `type :Event = [ts :int] { :Key = [key :int] }` | new; dceu (records) | decided |
+| 142 | Type of a field      | each field has its own type, `[x :int, y :int]`: there is no `x, y :int` that shares one | new | decided |
 
 # Tuples
 
