@@ -362,6 +362,76 @@ From Atmos, only the declaration of the pool changes
 | 66 | `watching`           | `watching P { ... }` executes the block, and aborts it when the pattern `P` is satisfied | Atmos and Céu | decided |
 | 67 | Pool in an inner block | the memory of its slots is in that block (24, 53); when the block is aborted, the pool and its tasks go with it, and the next iteration takes the same memory | Atmos (scope), Céu (static memory) | decided |
 
+# Example 11: birds 07
+
+[`exs/birds/birds-07.ceu`][birds-07], in which the birds collide: a bird
+publishes its rectangle, and a loop tests each pair of the pool.
+
+```
+own dim = pico.get.image(up, ['%', h=0.15])
+
+type :collided
+
+task Bird (y :float, speed :float) -> :Rect -> :nil {
+    set pub = ['%', x=0, y=y, w=dim.w, h=dim.h]
+    var img = dn
+    par :any {
+        await :collided
+    } with {
+        loop us on :clock {
+            set pub.x += speed*us/1000000
+            ...
+            until (pub.x > 1)
+        }
+    } with {
+        loop on :draw {
+            pico.output.draw.layer(img, pub)
+        }
+    }
+}
+
+pool birds :Bird[5]
+
+par {
+    ...
+} with {
+    loop on :clock {
+        loop b1 in birds {
+            loop b2 in birds {
+                if (b1!=b2) && pico.vs.rect.rect(b1.pub,b2.pub) {
+                    emit @b1 :collided
+                    emit @b2 :collided
+                    break
+                }
+            }
+        }
+    }
+}
+```
+
+From Atmos, the changes are the header of the task with the type of its
+public value, which is the rectangle itself and not a field `pub.rect`, the
+declaration of `:collided`, and `own dim`.
+The word `type` is the new name of `data`, decided in the design of types,
+which is still to be written here.
+
+[birds-07]: https://github.com/ai-ceu/env-pico/blob/main/exs/birds/birds-07.ceu
+
+## Decisions
+
+| #   | Subject              | Decision                                                                 | Source                                   | Status      |
+|-----|----------------------|--------------------------------------------------------------------------|------------------------------------------|-------------|
+| 110 | Public value of a task | one value, whose type is in the header, with no name: `task T (...) -> :X -> :Y`, in which `:X` is the public type and `:Y` the return; `-> :Y` alone is `-> :nil -> :Y`; with many fields, `:X` is a declared type (closes open 4) | Céu (in the header), Atmos and dceu (one `pub`) | decided |
+| 111 | `pub`                | the public value: `pub` and `pub.x` inside the task, `t.pub` and `t.pub.x` outside, and not `t.x` as in Atmos, where a task is indexed as a table and there is no whole public value | dceu (`t.pub`), Atmos (`pub`) | decided |
+| 112 | First value of `pub` | assigned whole, `set pub = [...]`, before the first `await` of the task, which the compiler requires, so that nothing outside reads it before | Atmos (`set pub = [...]`), Céu (rule) | decided |
+| 113 | The task itself      | the word `task` inside its body (`emit @task :X`), and not `pub`, `self`, `this`, or `me`; not used in birds 07 | new (Atmos has `pub` for both) | decided |
+| 114 | Event to a task      | a global tag aimed at a task, `emit @b1 :collided`, awaited as any event, `await :collided`; not an event that is a field of the task | Atmos (Céu has `emit b1.collided`) | decided |
+| 115 | Event with no value  | must be declared, `type :collided` (72)                                  | new                                      | decided |
+| 116 | Iteration of a pool  | `loop b1 in birds { ... }`, in which `b1` is a reference to each live task, with no type written; `b1 != b2` compares the identity | Atmos and Céu | decided |
+| 117 | Task that terminates in a pool | its slot is only released at the end of the reaction: until then a reference to it is valid memory, a `spawn` does not take the slot, and an iteration skips it; one more state in the mark of the slot and one pass over the pool, with no check in an access (see open 2) | new | decided |
+| 118 | `break` in nested loops | leaves only the innermost loop                                        | Atmos                                    | decided |
+| 119 | Value of a function in a declaration | `own dim = pico.get.image(...)`, with `-> own :Dim`: the new value is built in the memory of `dim` (96, 99) | new (after 92 to 100) | decided |
+
 # Arduino: pins as tags
 
 After 88 and 89, the examples of `env-arduino` name a pin by its tag.
@@ -517,8 +587,7 @@ and every use reads the same, with no `&`, `*`, or `->`.
    be tested before each use.
 3. **Records of a fixed type** (8): how a type is declared, and the meaning of
    the modes `'!'` and `'%'`.
-4. **Public fields of a task** (not used in birds 01): they need types, and
-   `pub` may be renamed to `this`.
+4. **Public fields of a task**: resolved by 110 to 113.
 5. **Is `&` needed?** (26, 47). In Atmos, `&[...]` avoids a table in the heap
    at each evaluation. In Ceu, a temporary record is on the stack (23) and a
    pattern becomes a comparison of fields, so that `[n=2]` and `&[n=2]` cost
