@@ -530,6 +530,7 @@ required, and are to be reviewed when an example discusses them.
 | 142 | End of the loop | a step that returns `true`; a program in which nothing awaits does not end the loop by itself | Atmos (`true`), new | provisional |
 | 143 | `:clock` in the loop | emitted by the runtime after the timers, in every environment, with the time that `env.sleep` returned | Atmos (the time), new (order) | provisional |
 | 144 | Emit of an environment | inside `env.step.pre` and `env.step.pos`, with the `emit` of Ceu, `emit :key.dn [key=k]`, so that the compiler checks the type of the event; not `ceu_emit` in a native body | Atmos (`emit` in a `step` written in Atmos) | decided |
+| 148 | Events of a frame | in an environment with frames (pico), in this order: the input and then `:frame [n :int, us :int]` in `env.step.pre`, the time (`:clock`) by the runtime, and `:draw` in `env.step.pos`; the names of the events are those of Atmos | Atmos (one vocabulary, and the order inside a frame) | decided |
 
 # Memory
 
